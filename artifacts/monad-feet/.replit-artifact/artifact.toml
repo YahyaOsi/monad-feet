@@ -17,14 +17,14 @@ localPort = 22664
 [services.development]
 run = "pnpm --filter @workspace/monad-feet run dev"
 
-[services.production]
-build = [ "pnpm", "--filter", "@workspace/monad-feet", "run", "build" ]
-publicDir = "artifacts/monad-feet/dist/public"
-serve = "static"
+[services.production.build]
+args = ["pnpm", "--filter", "@workspace/monad-feet", "run", "build"]
 
-[[services.production.rewrites]]
-from = "/*"
-to = "/index.html"
+[services.production.run]
+args = ["node", "artifacts/monad-feet/scripts/serve.mjs"]
+
+[services.production.health.startup]
+path = "/"
 
 [services.env]
 PORT = "22664"

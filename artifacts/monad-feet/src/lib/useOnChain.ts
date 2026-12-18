@@ -21,7 +21,7 @@ export function useContractUserCount() {
   return useReadContract({
     ...BASE_OPTS,
     functionName: "getUserCount",
-    query: { enabled: CONTRACT_DEPLOYED, refetchInterval: 30_000 },
+    query: { enabled: CONTRACT_DEPLOYED, staleTime: 15_000, refetchInterval: 30_000 },
   });
 }
 
@@ -30,7 +30,7 @@ export function useContractPostCount() {
   return useReadContract({
     ...BASE_OPTS,
     functionName: "getPostCount",
-    query: { enabled: CONTRACT_DEPLOYED, refetchInterval: 30_000 },
+    query: { enabled: CONTRACT_DEPLOYED, staleTime: 15_000, refetchInterval: 30_000 },
   });
 }
 
@@ -40,27 +40,29 @@ export function useOnChainUser(address?: `0x${string}`) {
     ...BASE_OPTS,
     functionName: "users",
     args: address ? [address] : undefined,
-    query: { enabled: CONTRACT_DEPLOYED && !!address, refetchInterval: 60_000 },
+    query: { enabled: CONTRACT_DEPLOYED && !!address, staleTime: 30_000, refetchInterval: 60_000 },
   });
 }
 
 /** Onchain like count for a post (authoritative) */
-export function useOnChainPostLikeCount(postId: number) {
+export function useOnChainPostLikeCount(postId: number, enabled = true) {
   return useReadContract({
     ...BASE_OPTS,
     functionName: "postLikeCount",
     args: [BigInt(postId)],
-    query: { enabled: CONTRACT_DEPLOYED, refetchInterval: 30_000 },
+    query: { enabled: CONTRACT_DEPLOYED && enabled && Number.isSafeInteger(postId) && postId > 0,
+      staleTime: 15_000, refetchInterval: 30_000 },
   });
 }
 
 /** Whether a user has liked a post onchain */
-export function useIsPostLikedOnChain(postId: number, userAddress?: `0x${string}`) {
+export function useIsPostLikedOnChain(postId: number, userAddress?: `0x${string}`, enabled = true) {
   return useReadContract({
     ...BASE_OPTS,
     functionName: "isPostLikedBy",
     args: userAddress ? [BigInt(postId), userAddress] : undefined,
-    query: { enabled: CONTRACT_DEPLOYED && !!userAddress },
+    query: { enabled: CONTRACT_DEPLOYED && enabled && !!userAddress && Number.isSafeInteger(postId) && postId > 0,
+      staleTime: 15_000 },
   });
 }
 

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { DailyRewards } from "@/components/daily/DailyRewards";
+import { DailyDrop } from "@/components/daily/DailyDrop";
+import { TeamBoostBadge } from "@/components/TeamBoostBadge";
+import { useTeamBoost, applyBoostPercent } from "@/hooks/useTeamBoost";
 import { useAccount } from "wagmi";
 import { parseEther } from "viem";
 import {
@@ -46,14 +49,21 @@ function useCountdown(target?: string | number) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const end = target ? new Date(typeof target === "number" && target < 1e12 ? target * 1000 : target).getTime() : NaN;
   const ms = Number.isFinite(end) ? Math.max(0, end - now) : NaN;
-  if (!Number.isFinite(ms)) return { label: "--:--:--", ms: NaN };
+  if (!Number.isFinite(ms)) return { label: "Unavailable", ms: NaN };
   const s = Math.floor(ms / 1000);
   const p = (n: number) => String(n).padStart(2, "0");
   return { label: `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`, ms };
 }
 
 export default function DailyGame() {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id === "daily-checkin" || id === "invite-codes")
+      document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, []);
   const { user } = useUser();
+  const teamBoost = useTeamBoost();
+  const bonusPct = teamBoost?.accountWideBonusPercent ?? 0;
   const { address, chainId } = useAccount();
   const { toast } = useToast();
   // Only act for the wallet the verified session belongs to.
@@ -134,6 +144,13 @@ export default function DailyGame() {
     if (busyRef.current || !writesOpen || wrongChain || !stillSameWallet()) return;
     const total = Math.max(1, Math.min(quantity, action.remaining));
     const startChain = chainId;
+    const attemptWallet = sessionWallet;
+    const assertPurchaseContext = () => {
+      if (!attemptWallet || !stillSameWallet() || !eq(activeWalletRef.current, attemptWallet))
+        throw new Error("Wallet changed. No transaction was sent.");
+      if (chainRef.current !== startChain || startChain !== MONAD_MAINNET_CHAIN_ID)
+        throw new Error("Network changed. No transaction was sent.");
+    };
     busyRef.current = true;
     setBusy(`play-${action.id}`);
     setConfirmAction(null);
@@ -152,7 +169,7 @@ export default function DailyGame() {
             submitted = h;
             const ok = ledger.upsert({ txHash: h, actionName: `${action.name} ${i + 1} of ${total}`, status: "submitted", at: Date.now() });
             if (!ok) toast({ title: "Could not save to browser storage", description: `Write down this hash to recover later: ${h}`, variant: "destructive", duration: 30_000 });
-          });
+          }, assertPurchaseContext);
           if (!hash) throw new Error("No transaction hash returned.");
           ledger.patch(hash, { status: "confirmed" });
           done++;
@@ -210,6 +227,71 @@ export default function DailyGame() {
     if (await syncHash(h, false)) setManualHash("");
   }
 
+  const recoverySections = (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-border bg-card p-5" data-testid="section-recovery">
+        <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" /> Unsynced spa payments</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Transactions saved in this browser for this wallet and contract. Sync credits them without paying again.
+          The server verifies each receipt on chain before awarding anything. For check in recovery, use Daily Streak above.
+        </p>
+        {unclaimed.length === 0 ? (
+          <p className="mt-3 rounded-lg bg-muted/40 px-3 py-3 text-sm text-muted-foreground" data-testid="text-no-pending">Nothing waiting. Every saved payment has been credited.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border">
+            {unclaimed.map((p) => (
+              <li key={p.txHash} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`row-pending-${p.txHash}`}>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{p.actionName} <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase">{p.status === "confirmed" ? "receipt confirmed" : "awaiting receipt"}</span></p>
+                  <a href={EXPLORER + p.txHash} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline">
+                    {short(p.txHash)} <ExternalLink className="h-3 w-3" />
+                  </a>
+                  {p.lastError && <p className="text-xs text-destructive">{p.lastError}</p>}
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => syncHash(p.txHash)} disabled={syncing !== null} data-testid={`button-sync-${p.txHash}`}>
+                    {syncing === p.txHash ? <Loader2 className="h-4 w-4 animate-spin" /> : <><RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry sync</>}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => ledger.remove(p.txHash)} disabled={syncing !== null} data-testid={`button-forget-${p.txHash}`}>Forget</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <Input value={manualHash} onChange={(e) => setManualHash(e.target.value)} placeholder="Lost browser data? Paste a 0x transaction hash" className="font-mono text-xs" data-testid="input-manual-hash" />
+          <Button variant="outline" onClick={submitManual} disabled={syncing !== null || !manualHash.trim()} data-testid="button-submit-manual-hash">Recover</Button>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-5" data-testid="section-claims">
+        <h2 className="flex items-center gap-2 font-semibold"><History className="h-4 w-4" /> Credited treatments</h2>
+        {claims.isLoading ? (
+          <div className="mt-3 space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-9" />)}</div>
+        ) : claims.isError ? (
+          <div className="mt-3 flex items-center justify-between rounded-lg bg-destructive/5 px-3 py-2 text-sm">
+            <span>Could not load history.</span>
+            <Button size="sm" variant="ghost" onClick={() => claims.refetch()} data-testid="button-retry-claims">Retry</Button>
+          </div>
+        ) : !claims.data?.claims.length ? (
+          <p className="mt-3 text-sm text-muted-foreground" data-testid="text-no-claims">No credited treatments yet. Your first wash is 5 points.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {claims.data.claims.map((c) => (
+              <li key={c.txHash} className="flex items-center justify-between gap-2 py-2" data-testid={`row-claim-${c.txHash}`}>
+                <a href={EXPLORER + c.txHash} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline">
+                  {short(c.txHash)} <ExternalLink className="h-3 w-3" />
+                </a>
+                <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleString()}</span>
+                <span className="font-medium">+{c.pointsAwarded} pts{c.invitesAwarded ? `, ${c.invitesAwarded} invite` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+
   return (
     <div className="space-y-6" data-testid="page-daily">
       <header className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/10 via-card to-card p-6">
@@ -235,7 +317,8 @@ export default function DailyGame() {
         </div>
       </header>
 
-      <DailyRewards>
+      <DailyRewards afterInvite={recoverySections}>
+      <DailyDrop showCheckinLink={false} />
       <div className="space-y-6" id="daily-spa">
       <div>
         <h2 className="text-xl font-semibold">Your daily foot spa</h2>
@@ -316,7 +399,7 @@ export default function DailyGame() {
 
           <section className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="section-stats">
             <Stat label="Contract points" value={String(g.onChainPoints)} sub="onchain balance" testId="text-onchain-points" />
-            <Stat label="App points" value={appStreak ? String(appStreak.totalPoints) : "-"} sub="separate balance" testId="text-app-points" />
+            <Stat label="App points" value={appStreak ? String(appStreak.totalPoints) : "Unavailable"} sub="separate balance" testId="text-app-points" />
             <Stat label="Treatments today" value={String(g.actions.reduce((s, a) => s + a.count, 0))} testId="text-today-count" />
             <Stat label="Lifetime treatments" value={String(g.totalPurchases)} testId="text-total-purchases" />
             <Stat label="Check in streak" value={`${g.currentStreak}d`} sub={`best ${g.longestStreak}d`} testId="text-streak" />
@@ -327,18 +410,33 @@ export default function DailyGame() {
               const Icon = ICONS[i] ?? Sparkles;
               const soldOut = a.remaining <= 0;
               const isBusy = busy === `play-${a.id}`;
+              const nextBoost = teamBoost && bonusPct > 0 ? applyBoostPercent(a.nextPoints, bonusPct) : null;
+              const daily10Base = a.dailyRewards.reduce((total, points) => total + points, 0);
+              const daily10Total = teamBoost && bonusPct > 0
+                ? a.dailyRewards.reduce((total, points) => total + applyBoostPercent(points, bonusPct).totalPoints, 0)
+                : daily10Base;
               return (
-                <article key={a.id} className="flex flex-col rounded-2xl border border-border bg-card p-5" data-testid={`card-action-${a.id}`}>
-                  <div className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${TINTS[i] ?? TINTS[0]}`}>
-                    <Icon className="h-5 w-5" />
+                <article key={a.id} className="relative flex flex-col rounded-2xl border border-border bg-card p-5" data-testid={`card-action-${a.id}`}>
+                  <div className="mb-4 flex items-start justify-between gap-2">
+                    <div className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br ${TINTS[i] ?? TINTS[0]}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    {nextBoost && <TeamBoostBadge testId={`badge-team-boost-spa-${a.id}`} />}
                   </div>
                   <h3 className="text-lg font-semibold">{a.name}</h3>
                   <p className="font-mono text-2xl font-bold" data-testid={`text-price-${a.id}`}>{a.priceMon} <span className="text-sm text-muted-foreground">MON</span></p>
                   <dl className="mt-3 space-y-1 text-sm">
-                    <Row k="Next reward" v={`${a.nextPoints} pts`} />
+                    {nextBoost ? (
+                      <>
+                        <Row k="Next reward" v={`${nextBoost.totalPoints.toLocaleString()} pts`} />
+                        <Row k="Team bonus" v={`${nextBoost.basePoints} base + ${nextBoost.bonusPoints} bonus`} />
+                      </>
+                    ) : (
+                      <Row k="Next reward" v={`${a.nextPoints} pts`} />
+                    )}
                     <Row k="Base reward" v={`${a.basePoints} pts`} />
                     <Row k="Doubles on purchase" v={a.doublingPurchases.join(", ")} />
-                    <Row k="Daily points at 10 visits" v={`${a.dailyRewards.reduce((total, points) => total + points, 0).toLocaleString()} pts`} />
+                    <Row k="Daily points at 10 visits" v={`${daily10Total.toLocaleString()} pts`} />
                     <Row k="Today" v={`${a.count} of ${a.count + a.remaining}`} />
                     <Row k="Invite code" v={(() => {
                       const inv = inviteOf(a);
@@ -356,6 +454,10 @@ export default function DailyGame() {
                     {confirmAction?.id === a.id ? (() => {
                       const q = Math.max(1, Math.min(qty, a.remaining));
                       const costWei = parseEther(a.priceMon) * BigInt(q);
+                      const baseSum = sumPoints(a, q);
+                      const boostedSum = teamBoost && bonusPct > 0
+                        ? a.dailyRewards.slice(a.count, a.count + q).reduce((total, pts) => total + applyBoostPercent(pts, bonusPct).totalPoints, 0)
+                        : baseSum;
                       return (
                       <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-3 text-xs" data-testid={`confirm-action-${a.id}`}>
                         <div className="flex items-center justify-between gap-2">
@@ -367,7 +469,12 @@ export default function DailyGame() {
                           </div>
                         </div>
                         <dl className="space-y-1">
-                          <Row k="Points" v={`+${sumPoints(a, q).toLocaleString()} pts`} />
+                          <Row
+                            k="Points"
+                            v={boostedSum > baseSum
+                              ? `+${boostedSum.toLocaleString()} pts (${baseSum.toLocaleString()} + ${(boostedSum - baseSum).toLocaleString()} team bonus)`
+                              : `+${baseSum.toLocaleString()} pts`}
+                          />
                           <Row k="Total cost" v={`${formatMon(costWei)} MON plus gas`} />
                         </dl>
                         <p>{q > 1 ? `Your wallet opens ${q} times, one ${a.priceMon} MON payment each. Confirm each one. We stop at the first failure or wallet change.` : `You pay exactly ${a.priceMon} MON plus gas.`} All treatment fees go to treasury <span className="font-mono">{short(MONAD_TREASURY_ADDRESS)}</span>. This contract is unaudited.</p>
@@ -403,66 +510,6 @@ export default function DailyGame() {
         </>
       ) : null}
 
-      <section className="rounded-2xl border border-border bg-card p-5" data-testid="section-recovery">
-        <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" /> Unsynced spa payments</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Transactions saved in this browser for this wallet and contract. Sync credits them without paying again.
-          The server verifies each receipt on chain before awarding anything. For check in recovery, use Daily Streak above.
-        </p>
-        {unclaimed.length === 0 ? (
-          <p className="mt-3 rounded-lg bg-muted/40 px-3 py-3 text-sm text-muted-foreground" data-testid="text-no-pending">Nothing waiting. Every saved payment has been credited.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-border">
-            {unclaimed.map((p) => (
-              <li key={p.txHash} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between" data-testid={`row-pending-${p.txHash}`}>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{p.actionName} <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase">{p.status === "confirmed" ? "receipt confirmed" : "awaiting receipt"}</span></p>
-                  <a href={EXPLORER + p.txHash} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline">
-                    {short(p.txHash)} <ExternalLink className="h-3 w-3" />
-                  </a>
-                  {p.lastError && <p className="text-xs text-destructive">{p.lastError}</p>}
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => syncHash(p.txHash)} disabled={syncing !== null} data-testid={`button-sync-${p.txHash}`}>
-                    {syncing === p.txHash ? <Loader2 className="h-4 w-4 animate-spin" /> : <><RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry sync</>}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => ledger.remove(p.txHash)} disabled={syncing !== null} data-testid={`button-forget-${p.txHash}`}>Forget</Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <Input value={manualHash} onChange={(e) => setManualHash(e.target.value)} placeholder="Lost browser data? Paste a 0x transaction hash" className="font-mono text-xs" data-testid="input-manual-hash" />
-          <Button variant="outline" onClick={submitManual} disabled={syncing !== null || !manualHash.trim()} data-testid="button-submit-manual-hash">Recover</Button>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-border bg-card p-5" data-testid="section-claims">
-        <h2 className="flex items-center gap-2 font-semibold"><History className="h-4 w-4" /> Credited treatments</h2>
-        {claims.isLoading ? (
-          <div className="mt-3 space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-9" />)}</div>
-        ) : claims.isError ? (
-          <div className="mt-3 flex items-center justify-between rounded-lg bg-destructive/5 px-3 py-2 text-sm">
-            <span>Could not load history.</span>
-            <Button size="sm" variant="ghost" onClick={() => claims.refetch()} data-testid="button-retry-claims">Retry</Button>
-          </div>
-        ) : !claims.data?.claims.length ? (
-          <p className="mt-3 text-sm text-muted-foreground" data-testid="text-no-claims">No credited treatments yet. Your first wash is 5 points.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-border text-sm">
-            {claims.data.claims.map((c) => (
-              <li key={c.txHash} className="flex items-center justify-between gap-2 py-2" data-testid={`row-claim-${c.txHash}`}>
-                <a href={EXPLORER + c.txHash} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline">
-                  {short(c.txHash)} <ExternalLink className="h-3 w-3" />
-                </a>
-                <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleString()}</span>
-                <span className="font-medium">+{c.pointsAwarded} pts{c.invitesAwarded ? `, ${c.invitesAwarded} invite` : ""}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
       </div>
       </DailyRewards>
     </div>

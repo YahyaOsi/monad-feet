@@ -1,5 +1,6 @@
-import { Router, type IRouter } from "express";
-import { bindNewImage, viewerId } from "../lib/contentPrivacy";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { bindNewImage, publicSubscriberCounts, viewerId } from "../lib/contentPrivacy";
+import { publicProfileHandle, publicProfileId } from "@workspace/db/publicProfilePath";
 import { eq, sql, ilike, or, desc, and, isNull, isNotNull } from "drizzle-orm";
 import { db, usersTable, verifiedRegistrationsTable, inviteCodesTable, streaksTable, postsTable, postLikesTable, subscriptionsTable, privatePostsTable } from "@workspace/db";
 import {
@@ -9,6 +10,9 @@ import {
 } from "@workspace/api-zod";
 import { nanoid } from "nanoid";
 import { referralPoints } from "../reward-rules";
+import { recordPointAward } from "../lib/pointAwards";
+import { getActiveTeamBoost, calculateInvitationReward, recordTeamBoostRewardEvent, ensureConfiguredTeamBoostsActivated } from "../lib/teamBoosts";
+import { ensureDecemberCampaignDistributed } from "../lib/decemberCampaign";
 import { grantEarlyBetaBadges } from "../lib/earlyBeta";
 import { hasVerifiedRegistration, allowAttempt } from "../lib/walletAuth";
 import { discoverRegistration, verifyRegistration, normalizeRegistrationUsername, isUniqueViolation } from "../lib/registrationChain";
@@ -57,6 +61,14 @@ function formatUser(user: typeof usersTable.$inferSelect & {
   };
 }
 
+async function countVerifiedPosts(userId: number): Promise<number> {
+  const [result] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(postsTable)
+    .where(and(eq(postsTable.authorId, userId), isNotNull(postsTable.chainVerifiedAt)));
+  return result?.count ?? 0;
+}
+
 router.post("/auth/registration/prepare", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req)?.toLowerCase();
   if (!wallet) { res.status(401).json({ error: "Signed wallet session required", code: "AUTH_REQUIRED" }); return; }
@@ -64,18 +76,21 @@ router.post("/auth/registration/prepare", async (req, res): Promise<void> => {
     res.status(429).json({ error: "Too many registration checks; retry in a minute", code: "RATE_LIMITED" }); return;
   }
   const username = normalizeRegistrationUsername(req.body?.username);
-  if (!username) { res.status(400).json({ error: "Username must contain 3–32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return; }
+  if (!username) { res.status(400).json({ error: "Username must contain 3 to 32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return; }
   try {
     const [existing] = await db.select().from(usersTable).where(eq(usersTable.walletAddress, wallet));
     if (existing) {
       if (!await hasVerifiedRegistration(existing)) {
-        res.status(403).json({ error: "Existing account requires receipt-verified migration", code: "UNVERIFIED_ACCOUNT" }); return;
+        res.status(403).json({ error: "To move this account, we need to verify its registration receipt", code: "UNVERIFIED_ACCOUNT" }); return;
       }
       // Already-admitted accounts must not consume another invite or rename.
       if (!await verifyRegistration(existing.registrationTxHash!, wallet)) {
         res.status(422).json({ error: "Existing registration verification failed", code: "INVALID_REGISTRATION" }); return;
       }
       res.json({ registered: true, txHash: existing.registrationTxHash }); return;
+    }
+    if (!publicProfileHandle(username)) {
+      res.status(400).json({ error: "Choose a username that is not reserved or all numbers.", code: "INVALID_USERNAME" }); return;
     }
     const [taken] = await db.select().from(usersTable).where(sql`lower(trim(${usersTable.username})) = ${username}`);
     if (taken) { res.status(409).json({ error: "Username already taken", code: "USERNAME_TAKEN" }); return; }
@@ -106,7 +121,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   const username = normalizeRegistrationUsername(parsed.data.username);
   const inviteCode = rawInvite.trim().toUpperCase();
   if (!username) {
-    res.status(400).json({ error: "Username must contain 3–32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return;
+    res.status(400).json({ error: "Username must contain 3 to 32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return;
   }
   if (getWalletAddress(req)?.toLowerCase() !== walletAddress.toLowerCase()) {
     res.status(403).json({ error: "Wallet does not match signed session", code: "WALLET_MISMATCH" }); return;
@@ -118,7 +133,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   const registrationTxHash = typeof req.body?.txHash === "string" ? req.body.txHash : null;
   const normalizedWallet = walletAddress.toLowerCase();
   if (!registrationTxHash || !/^0x[0-9a-fA-F]{64}$/.test(registrationTxHash)) {
-    res.status(400).json({ error: "Confirmed on-chain registration transaction required" }); return;
+    res.status(400).json({ error: "A confirmed Monad registration transaction is required" }); return;
   }
   try {
     if (!await verifyRegistration(registrationTxHash, normalizedWallet)) {
@@ -138,12 +153,15 @@ router.post("/auth/register", async (req, res): Promise<void> => {
         await hasVerifiedRegistration(existingUser)) {
       res.status(200).json(formatUser(existingUser)); return;
     }
-    res.status(409).json({ error: "Existing account requires receipt-verified migration", code: "UNVERIFIED_ACCOUNT" });
+    res.status(409).json({ error: "To move this account, we need to verify its registration receipt", code: "UNVERIFIED_ACCOUNT" });
     return;
   }
 
   // Existing accounts are recognized by the lookup endpoints; registration is
   // reserved for a new wallet with a valid, unredeemed code.
+  if (!publicProfileHandle(username)) {
+    res.status(400).json({ error: "Choose a username that is not reserved or all numbers.", code: "INVALID_USERNAME" }); return;
+  }
   let nftHolder = false;
   try { nftHolder = await hasChogNft(normalizedWallet, true); }
   catch {
@@ -198,6 +216,10 @@ router.post("/auth/register", async (req, res): Promise<void> => {
         userId: created.id, txHash: registrationTxHash.toLowerCase(),
       });
       await tx.insert(streaksTable).values({ userId: created.id, totalPoints: 10 });
+      await recordPointAward(tx, {
+        userId: created.id, source: "signup", sourceRef: registrationTxHash.toLowerCase(),
+        points: 10, awardedAt: created.createdAt,
+      });
       if (invite) {
         if (!await consumeInviteCode(tx, invite.id, created.id)) {
           throw new Error("Invite code already used");
@@ -210,12 +232,30 @@ router.post("/auth/register", async (req, res): Promise<void> => {
           const [referrals] = await tx.select({ count: sql<number>`count(*)::int` })
             .from(inviteCodesTable)
             .where(and(eq(inviteCodesTable.ownerId, invite.ownerId), sql`${inviteCodesTable.usedById} IS NOT NULL`));
-          const bonus = referralPoints(referrals.count);
-          await tx.insert(streaksTable).values({ userId: invite.ownerId, totalPoints: bonus })
+          const normalBonus = referralPoints(referrals.count);
+          const ownerBoost = await getActiveTeamBoost(tx, invite.ownerId, created.createdAt);
+          const referralReward = calculateInvitationReward(normalBonus, ownerBoost, created.createdAt);
+          await tx.insert(streaksTable).values({ userId: invite.ownerId, totalPoints: referralReward.totalPoints })
             .onConflictDoUpdate({
               target: streaksTable.userId,
-              set: { totalPoints: sql`${streaksTable.totalPoints} + ${bonus}` },
+              set: { totalPoints: sql`${streaksTable.totalPoints} + ${referralReward.totalPoints}` },
             });
+          await recordPointAward(tx, {
+            userId: invite.ownerId, source: "referral", sourceRef: String(invite.id),
+            points: referralReward.totalPoints, awardedAt: created.createdAt,
+          });
+          if (referralReward.boosted && ownerBoost) {
+            await recordTeamBoostRewardEvent(tx, {
+              userId: invite.ownerId,
+              campaignKey: ownerBoost.campaignKey,
+              source: "referral",
+              sourceRef: String(invite.id),
+              basePoints: referralReward.basePoints,
+              bonusPoints: referralReward.bonusPoints,
+              totalPoints: referralReward.totalPoints,
+              metadata: { invitedUserId: created.id, inviteCode: invite.code },
+            });
+          }
         }
       }
       return created;
@@ -245,7 +285,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
 router.get("/users/me", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
   if (!walletAddress) {
-    res.status(400).json({ error: "Missing x-wallet-address header" });
+    res.status(400).json({ error: "Wallet address required" });
     return;
   }
 
@@ -259,19 +299,23 @@ router.get("/users/me", async (req, res): Promise<void> => {
     return;
   }
   if (!await hasVerifiedRegistration(user)) {
-    res.status(403).json({ error: "Verified on-chain registration required. Existing accounts require explicit receipt-verified migration." });
+    res.status(403).json({ error: "Verified registration on Monad is required. To move an existing account, we need to verify its registration receipt." });
     return;
   }
+
+  await ensureConfiguredTeamBoostsActivated();
+  await ensureDecemberCampaignDistributed();
+  const postCount = await countVerifiedPosts(user.id);
 
   try {
     const nftHolder = await hasChogNft(user.walletAddress);
     if (user.admissionMethod === "chog" && !nftHolder) {
       res.status(403).json({ error: "This account joined through CHOG access. Hold a CHOG Genesis NFT in this wallet to access member features.", code: "CHOG_REQUIRED" }); return;
     }
-    res.json(formatUser({ ...user, nftHolder }));
+    res.json(formatUser({ ...user, nftHolder, postCount }));
   } catch {
     if (user.admissionMethod === "chog") res.status(503).json({ error: "NFT ownership check is unavailable. Please retry." });
-    else res.json(formatUser({ ...user, nftHolder: false }));
+    else res.json(formatUser({ ...user, nftHolder: false, postCount }));
   }
 });
 
@@ -283,9 +327,21 @@ router.put("/users/me", async (req, res): Promise<void> => {
   }
 
   const { walletAddress, name, username: rawUsername, avatarUrl, bio } = parsed.data;
+  const subscriptionDescription = parsed.data.subscriptionDescription === undefined ? undefined :
+    parsed.data.subscriptionDescription?.trim() || null;
+  if (subscriptionDescription && /(?:https?:|\/(?:api\/storage|objects)\/)/i.test(subscriptionDescription)) {
+    res.status(400).json({ error: "Write your subscription description without links." }); return;
+  }
   const username = rawUsername == null ? rawUsername : normalizeRegistrationUsername(rawUsername);
   if (rawUsername != null && !username) {
-    res.status(400).json({ error: "Username must contain 3–32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return;
+    res.status(400).json({ error: "Username must contain 3 to 32 letters, numbers or underscores", code: "INVALID_USERNAME" }); return;
+  }
+  if (username && !publicProfileHandle(username)) {
+    const [owner] = await db.select({ username: usersTable.username }).from(usersTable)
+      .where(eq(usersTable.walletAddress, walletAddress.toLowerCase()));
+    if (owner?.username?.toLowerCase() !== username) {
+      res.status(400).json({ error: "Choose a username that is not reserved or all numbers.", code: "INVALID_USERNAME" }); return;
+    }
   }
   if (avatarUrl) {
     const [owner] = await db.select().from(usersTable).where(eq(usersTable.walletAddress, walletAddress.toLowerCase()));
@@ -307,7 +363,7 @@ router.put("/users/me", async (req, res): Promise<void> => {
           .where(sql`lower(trim(${usersTable.username})) = ${username} AND ${usersTable.walletAddress} <> ${walletAddress.toLowerCase()}`);
         if (taken) throw new Error("Username already taken");
       }
-      return tx.update(usersTable).set({ name, username, avatarUrl, bio })
+      return tx.update(usersTable).set({ name, username, avatarUrl, bio, subscriptionDescription })
         .where(eq(usersTable.walletAddress, walletAddress.toLowerCase())).returning();
     });
   } catch (error) {
@@ -322,7 +378,7 @@ router.put("/users/me", async (req, res): Promise<void> => {
     return;
   }
 
-  res.json(formatUser({ ...user }));
+  res.json(formatUser({ ...user, postCount: await countVerifiedPosts(user.id) }));
 });
 
 // Search must come BEFORE /:userId to avoid matching "search" as a userId
@@ -489,19 +545,30 @@ router.get("/users/:userId/analytics", async (req, res): Promise<void> => {
   });
 });
 
-router.get("/users/:userId", async (req, res): Promise<void> => {
-  const rawId = Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId;
-  const params = GetUserParams.safeParse({ userId: rawId });
-  if (!params.success) {
-    res.status(400).json({ error: "Invalid user id" });
-    return;
-  }
+router.get("/public/featured-creators", async (_req, res) => {
+  const candidates = await db.select({
+    id: usersTable.id, name: usersTable.name, username: usersTable.username, avatarUrl: usersTable.avatarUrl,
+    subscriptionDescription: usersTable.subscriptionDescription,
+  }).from(usersTable).innerJoin(verifiedRegistrationsTable, and(
+    eq(verifiedRegistrationsTable.userId, usersTable.id),
+    sql`${verifiedRegistrationsTable.txHash} = lower(${usersTable.registrationTxHash})`,
+  )).where(and(sql`${usersTable.subscriptionPrice} > 0`, sql`exists (
+    select 1 from posts where author_id = ${usersTable.id} and is_paid and chain_verified_at is not null
+  )`)).orderBy(sql`(select max(created_at) from posts where author_id = ${usersTable.id}
+    and is_paid and chain_verified_at is not null) desc`, desc(usersTable.id)).limit(8);
+  const counts = await publicSubscriberCounts(candidates.map(creator => creator.id));
+  res.json(candidates.map(creator => ({ ...creator, activeSubscriberCount: counts.get(creator.id) ?? 0 })));
+});
 
-  const [user] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, params.data.userId));
-
+async function sendPublicProfile(req: Request, res: Response, slug: string, numericOnly = false) {
+  const id = publicProfileId(slug);
+  const handle = numericOnly ? null : publicProfileHandle(slug);
+  if (id === null && !handle) { res.status(404).json({ error: "Profile not found" }); return; }
+  // Old handles were not constrained by these routing rules. Keep numeric links
+  // for ambiguous/legacy handles, and do not resolve a duplicate by guesswork.
+  const users = await db.select().from(usersTable).where(id !== null ? eq(usersTable.id, id) :
+    sql`lower(trim(${usersTable.username})) = ${handle}`).limit(2);
+  const user = users.length === 1 ? users[0] : null;
   if (!user) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -518,19 +585,35 @@ router.get("/users/:userId", async (req, res): Promise<void> => {
     .innerJoin(postsTable, eq(postsTable.id, postLikesTable.postId))
     .where(and(eq(postsTable.authorId, user.id), isNotNull(postsTable.chainVerifiedAt), isNotNull(postLikesTable.chainVerifiedAt)));
 
-  const [streak] = await db
+  const owner = (await viewerId(req)) === user.id;
+  const [streak] = !owner ? [] : await db
     .select()
     .from(streaksTable)
     .where(eq(streaksTable.userId, user.id));
 
-  res.json(formatUser({
-    ...user,
-    email: (await viewerId(req)) === user.id ? user.email : null,
-    postCount: postCountResult?.count ?? 0,
-    totalLikes: likesResult?.count ?? 0,
-    streakPoints: streak?.totalPoints ?? 0,
-    currentStreak: streak?.currentStreak ?? 0,
-  }));
+  const activeSubscriberCount = (await publicSubscriberCounts([user.id])).get(user.id) ?? 0;
+  const normalized = publicProfileHandle(user.username?.trim() ?? "");
+  const duplicates = id !== null && normalized ? await db.select({ id: usersTable.id }).from(usersTable)
+    .where(sql`lower(trim(${usersTable.username})) = ${normalized}`).limit(2) : [];
+  res.json({
+    id: user.id, name: user.name, username: user.username, avatarUrl: user.avatarUrl, bio: user.bio,
+    createdAt: user.createdAt, walletAddress: owner ? user.walletAddress : null,
+    ...(owner ? { email: user.email, registrationTxHash: user.registrationTxHash,
+      streakPoints: streak?.totalPoints ?? 0, currentStreak: streak?.currentStreak ?? 0 } : {}),
+    postCount: postCountResult?.count ?? 0, totalLikes: likesResult?.count ?? 0, activeSubscriberCount,
+    subscriptionPrice: user.subscriptionPrice ? Number(user.subscriptionPrice) : null,
+    subscriptionDescription: user.subscriptionDescription,
+    canonicalHandle: duplicates.length > 1 ? null : normalized,
+  });
+}
+
+router.get("/users/:userId", async (req, res) => {
+  const params = GetUserParams.safeParse(req.params);
+  if (!params.success) { res.status(400).json({ error: "Invalid user id" }); return; }
+  await sendPublicProfile(req, res, String(params.data.userId), true);
+});
+router.get("/public/profiles/:slug", async (req, res) => {
+  await sendPublicProfile(req, res, req.params.slug);
 });
 
 export default router;

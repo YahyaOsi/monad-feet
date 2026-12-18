@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
-    "build": "vite build --config vite.config.ts",
+    "build": "vite build --config vite.config.ts && NODE_ENV=production node scripts/prerender.mjs",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify:live-discovery": "node scripts/verify-live-discovery.mjs",
+    "test:live-discovery": "node --test scripts/verify-live-discovery.test.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -81,6 +83,9 @@
     "@uppy/core": "^5.2.0",
     "@uppy/dashboard": "^5.1.1",
     "@uppy/react": "^5.2.0",
+    "express": "^5.2.1",
+    "posthog-js": "^1.456.3",
+    "sharp": "^0.35.5",
     "viem": "^2.48.7",
     "wagmi": "^2.19.5"
   }

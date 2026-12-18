@@ -1,0 +1,48 @@
+/* Scoped color pairs override shared Button variants, including visited links.
+   Keep these independent of inherited dialog/overlay text colors. */
+.post-share-dialog .post-share-control {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  background: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  border: 1px solid hsl(var(--input));
+}
+
+.post-share-dialog .post-share-control:hover:not(:disabled) {
+  background: hsl(var(--secondary));
+  color: hsl(var(--secondary-foreground));
+}
+
+.post-share-dialog .post-share-control.post-share-download {
+  background: #ffd08a;
+  color: #20162e;
+  border-color: #ad762b;
+}
+
+.post-share-dialog .post-share-control.post-share-download:hover:not(:disabled) {
+  background: #ffe0b0;
+  color: #20162e;
+}
+
+.post-share-dialog .post-share-control.post-share-x,
+.post-share-dialog .post-share-control.post-share-x:visited {
+  background: #f4efff;
+  color: #20162e;
+  border-color: #b9a5d5;
+}
+
+.post-share-dialog .post-share-control.post-share-x:hover {
+  background: #e3d5fa;
+  color: #20162e;
+}
+
+.post-share-dialog .post-share-control:focus-visible {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+
+.post-share-dialog .post-share-control:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}

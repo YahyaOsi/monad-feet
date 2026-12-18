@@ -6,18 +6,44 @@
  */
 (() => {
   const ADDRESS = "0x1111111111111111111111111111111111111111";
+  const REGISTRY = "0x616929d84ed483a26a568fc97a364e5c5ecbe39d";
+  const socialSelectors = new Set(["0xa9ca3a4c", "0x725009d3", "0x1d2e4afd"]);
+  const gameFees = { "1": 1430000000000000000n, "2": 14300000000000000000n, "3": 143000000000000000000n };
   const SIGNATURE = `0x${"00".repeat(64)}1b`;
+  const permissionKey = "mf-isolated-wallet-permission";
+  const readPermission = () => {
+    try { return sessionStorage.getItem(permissionKey) === "1"; } catch { return false; }
+  };
+  const setPermission = value => {
+    try { value ? sessionStorage.setItem(permissionKey, "1") : sessionStorage.removeItem(permissionKey); } catch {}
+  };
   const rpcError = (method) => Object.assign(new Error(`Isolated test wallet: ${method} is not allowed`), { code: 4001 });
   const listeners = new Map();
-  let connected = false;
+  let connected = readPermission();
   let chainId = "0x8f";
+  const attempts = [];
+  const receipts = new Map();
+  let transactionMode = "reject";
+  let syntheticGameMode = false;
+  let runtimeCode = "0x";
+  let sequence;
+  try { sequence = Number(sessionStorage.getItem(`${permissionKey}:sequence`)) || 0; } catch { sequence = 0; }
+  const isSocialCall = tx => tx?.to?.toLowerCase() === REGISTRY && socialSelectors.has(tx.data?.slice(0, 10));
+  const isSyntheticGameCall = tx => {
+    if (!syntheticGameMode || tx?.to?.toLowerCase() !== REGISTRY || tx?.from?.toLowerCase() !== ADDRESS) return false;
+    const selector = tx.data?.slice(0, 10).toLowerCase();
+    if (selector === "0xd8edeb1b") return BigInt(tx.value ?? "0x0") === 0n;
+    if (selector !== "0x69c3b6e2") return false;
+    const action = BigInt(`0x${tx.data.slice(10, 74)}`).toString();
+    return gameFees[action] !== undefined && BigInt(tx.value ?? "0x0") === gameFees[action];
+  };
   const emit = (event, value) => {
     for (const fn of listeners.get(event) || []) fn(value);
   };
   const provider = {
     isMetaMask: true,
     isConnected: () => connected,
-    selectedAddress: null,
+    selectedAddress: connected ? ADDRESS : null,
     get chainId() { return chainId; },
     on(event, fn) {
       if (!listeners.has(event)) listeners.set(event, new Set());
@@ -40,6 +66,7 @@
         case "wallet_requestPermissions":
           if (!connected) {
             connected = true;
+            setPermission(true);
             this.selectedAddress = ADDRESS;
             emit("connect", { chainId });
             emit("accountsChanged", [ADDRESS]);
@@ -50,6 +77,7 @@
           return connected ? [{ parentCapability: "eth_accounts", caveats: [] }] : [];
         case "wallet_revokePermissions":
           connected = false;
+          setPermission(false);
           this.selectedAddress = null;
           emit("accountsChanged", []);
           emit("disconnect", { code: 4900, message: "Test wallet disconnected" });
@@ -72,6 +100,22 @@
             throw rpcError(method);
           return SIGNATURE;
         case "eth_sendTransaction":
+          // This provider has no native wallet or upstream transport. Accept
+          // mode only creates an in-memory receipt for the fixture wallet.
+          attempts.push(params[0]);
+          const socialAllowed = isSocialCall(params[0]) && params[0]?.from?.toLowerCase() === ADDRESS &&
+            BigInt(params[0]?.value ?? "0x0") === 0n;
+          const gameAllowed = isSyntheticGameCall(params[0]);
+          if (!connected || transactionMode !== "accept" || !(socialAllowed || gameAllowed)) throw rpcError(method);
+          {
+            const hash = `0x${(++sequence).toString(16).padStart(64, "0")}`;
+            receipts.set(hash, params[0]);
+            try {
+              sessionStorage.setItem(`${permissionKey}:sequence`, String(sequence));
+              sessionStorage.setItem(`${permissionKey}:${hash}`, JSON.stringify(params[0]));
+            } catch {}
+            return hash;
+          }
         case "eth_sendRawTransaction":
         case "wallet_sendCalls":
           throw rpcError(method); // Never sign/broadcast any transaction.
@@ -112,10 +156,25 @@
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (new URL(url, location.href).hostname === "rpc.monad.xyz") {
       const payload = JSON.parse(args[1]?.body || (input instanceof Request ? await input.clone().text() : "{}"));
+      const blockHash = `0x${"b1".repeat(32)}`;
+      const getTransaction = hash => {
+        if (receipts.has(hash)) return receipts.get(hash);
+        try { return JSON.parse(sessionStorage.getItem(`${permissionKey}:${hash}`) ?? "null"); } catch { return null; }
+      };
       const reply = item => ({
         jsonrpc: "2.0", id: item.id,
         ...(item.method === "eth_chainId" ? { result: "0x8f" }
           : item.method === "eth_blockNumber" ? { result: "0x1" }
+          : item.method === "eth_getCode" ? { result: item.params?.[0]?.toLowerCase() === REGISTRY ? runtimeCode : "0x" }
+          : item.method === "eth_call" ? { result: isSocialCall(item.params?.[0]) ? "0x" : `0x${"0".repeat(64)}` }
+          : item.method === "eth_getTransactionReceipt" ? { result: (() => {
+            const hash = item.params?.[0];
+            const tx = getTransaction(hash);
+            return tx ? { transactionHash: hash, blockHash, blockNumber: "0x1", transactionIndex: "0x0",
+              from: ADDRESS, to: tx.to, status: "0x1", type: "0x2", effectiveGasPrice: "0x1",
+              gasUsed: "0x5208", cumulativeGasUsed: "0x5208", logs: [], logsBloom: `0x${"0".repeat(512)}`,
+              contractAddress: null } : null;
+          })() }
           : { error: { code: -32000, message: `Isolated test RPC refuses ${item.method}; no real chain reads or writes` } }),
       });
       return new Response(JSON.stringify(Array.isArray(payload) ? payload.map(reply) : reply(payload)), {
@@ -146,5 +205,12 @@
     }
   };
   // Deliberately expose only non-sensitive fixture metadata to test assertions.
-  Object.defineProperty(window, "__MF_TEST_WALLET__", { value: Object.freeze({ address: ADDRESS, provider }) });
+  Object.defineProperty(window, "__MF_TEST_WALLET__", { value: Object.freeze({
+    address: ADDRESS, provider,
+    get attempts() { return attempts.slice(); },
+    get hashes() { return [...receipts.keys()]; },
+    setRuntimeCode(code) { runtimeCode = /^0x(?:[0-9a-f]{2})+$/i.test(code) ? code : "0x"; },
+    setTransactionMode(mode) { transactionMode = mode === "accept" ? "accept" : "reject"; },
+    setSyntheticGameMode(mode) { syntheticGameMode = mode === true; },
+  }) });
 })();

@@ -108,7 +108,7 @@ function UserCard({ user, query }: { user: UserResult; query: string }) {
               </span>
             )}
           </div>
-          <span className="text-xs text-muted-foreground">@{highlight(user.username ?? "-")}</span>
+          {user.username && <span className="text-xs text-muted-foreground">@{highlight(user.username)}</span>}
           {user.bio && (
             <p className="text-xs text-muted-foreground mt-0.5 truncate">{user.bio}</p>
           )}

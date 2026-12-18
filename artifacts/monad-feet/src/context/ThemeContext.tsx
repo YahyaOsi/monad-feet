@@ -13,9 +13,11 @@ const STORAGE_KEY = "mf_theme";
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 function readStored(): ThemePreference {
-  if (typeof localStorage === "undefined") return "system";
-  const v = localStorage.getItem(STORAGE_KEY);
-  return v === "light" || v === "dark" || v === "system" ? v : "system";
+  try {
+    const v = typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_KEY);
+    if (v === "light" || v === "dark" || v === "system") return v;
+  } catch { /* Keep the default when storage is unavailable. */ }
+  return "dark";
 }
 
 function systemTheme(): ResolvedTheme {

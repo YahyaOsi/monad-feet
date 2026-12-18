@@ -14,6 +14,9 @@ interface MyRank {
   rank: number;
   totalUsers: number;
   totalPoints: number;
+  appPoints: number;
+  contractPoints: number | null;
+  contractPointsStatus: "available" | "not_registered" | "not_included";
   currentStreak: number;
   subscriberCount: number;
   avatarUrl?: string | null;
@@ -29,8 +32,20 @@ async function fetchMyRank(period: Period): Promise<MyRank | null> {
   const res = await fetch(`${BASE}/api/leaderboard/me?period=${period}`, {
     headers: { "x-wallet-address": wallet },
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 404) return null;
+    const error = await res.json().catch(() => null) as { error?: string } | null;
+    throw new Error(error?.error ?? "Your rank is temporarily unavailable.");
+  }
   return res.json() as Promise<MyRank>;
+}
+
+function pointBreakdown(appPoints: number, contractPoints: number | null, status: LeaderEntry["contractPointsStatus"], period: Period) {
+  const app = appPoints.toLocaleString();
+  if (period === "weekly") return `App ${app} · last 7 days`;
+  if (status === "not_registered") return `App ${app} + contract 0 (not registered)`;
+  if (contractPoints === null) return `App ${app} · contract unavailable`;
+  return `App ${app} + contract ${contractPoints.toLocaleString()}`;
 }
 
 async function fetchLeaderboard(period: Period): Promise<LeaderEntry[]> {
@@ -99,9 +114,12 @@ function MyRankCard({ myRank, period }: { myRank: MyRank; period: Period }) {
             <div className="text-center">
               <div className="flex items-center gap-0.5 justify-center mb-0.5">
                 <Star className="h-3 w-3 text-primary" />
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase">Points</span>
+                <span className="text-[10px] font-semibold text-muted-foreground uppercase">{period === "weekly" ? "App points" : "Combined points"}</span>
               </div>
-              <span className={`text-xl font-black ${color}`}>{myRank.totalPoints.toLocaleString()}</span>
+              <span className={`text-xl font-black ${color}`} data-testid="text-my-combined-points">{myRank.totalPoints.toLocaleString()}</span>
+              <span className="block max-w-32 text-[9px] leading-tight text-muted-foreground">
+                {pointBreakdown(myRank.appPoints, myRank.contractPoints, myRank.contractPointsStatus, period)}
+              </span>
             </div>
             <div className="w-px bg-border" />
             <div className="text-center">
@@ -129,11 +147,11 @@ function MyRankCard({ myRank, period }: { myRank: MyRank; period: Period }) {
         <p className={`text-xs mt-3 font-medium ${color} bg-white/60 dark:bg-white/5 rounded-lg px-3 py-2 border ${border}`}>
           {rankMessage(myRank.rank, myRank.totalUsers)}
         </p>
-        <p className="text-xs text-muted-foreground mt-2">Points measure current app activities, not tokens. Rank is a leaderboard position, not a confirmed reward. Future token plans do not promise a reward, date or conversion rate.</p>
+        <p className="text-xs text-muted-foreground mt-2">All-time totals combine app and contract points. Weekly ranks use app points only because the contract stores no weekly history. Points are not tokens or confirmed rewards.</p>
 
         {period === "weekly" && (
           <p className="text-[10px] text-muted-foreground mt-2 text-center">
-            * Points are all time; activity in the selected period breaks ties.
+            * Points and post/like activity cover the same rolling 7 days. Earlier point awards are not backfilled.
           </p>
         )}
       </CardContent>
@@ -182,9 +200,10 @@ const PODIUM_CONFIG = [
 ];
 
 function PodiumSlot({
-  entry, pos, height, ring, label, emoji, textColor, bg, isCurrentUser,
+  entry, period, pos, height, ring, label, emoji, textColor, bg, isCurrentUser,
 }: {
   entry: LeaderEntry | undefined;
+  period: Period;
   pos: number; height: string; ring: string; label: string;
   emoji: string; textColor: string; bg: string; isCurrentUser: boolean;
 }) {
@@ -227,10 +246,18 @@ function PodiumSlot({
           <span className="text-[9px] font-bold text-primary bg-primary/10 px-1 rounded">You</span>
         )}
       </div>
-      <div className={`w-full ${height} ${bg} border-2 rounded-t-xl flex flex-col items-center justify-center gap-1 shadow-sm px-1`}>
+      <div className={`w-full ${height} min-h-24 ${bg} border-2 rounded-t-xl flex flex-col items-center justify-center gap-1 shadow-sm px-1`}>
         <div className="flex flex-col items-center">
           <span className={`text-base font-bold ${textColor}`}>{entry.totalPoints.toLocaleString()}</span>
-          <span className="text-[9px] text-muted-foreground font-medium uppercase tracking-wide leading-none">pts</span>
+          <span className="text-[9px] text-muted-foreground font-medium uppercase tracking-wide leading-none">
+            {period === "weekly" ? "app pts" : "total pts"}
+          </span>
+          <span
+            className="mt-1 max-w-full break-words text-[8px] leading-tight text-muted-foreground"
+            title={pointBreakdown(entry.appPoints, entry.contractPoints, entry.contractPointsStatus, period)}
+          >
+            {pointBreakdown(entry.appPoints, entry.contractPoints, entry.contractPointsStatus, period)}
+          </span>
         </div>
         <div className="flex items-center gap-1 text-muted-foreground">
           <Users className="h-2.5 w-2.5" />
@@ -243,7 +270,7 @@ function PodiumSlot({
 
 // ── Row ───────────────────────────────────────────────────────────
 
-function LeaderRow({ entry, isCurrentUser }: { entry: LeaderEntry; isCurrentUser: boolean }) {
+function LeaderRow({ entry, period, isCurrentUser }: { entry: LeaderEntry; period: Period; isCurrentUser: boolean }) {
   const style = getRankStyle(entry.rank);
   const emojiStr = rankEmoji(entry.rank);
 
@@ -300,12 +327,18 @@ function LeaderRow({ entry, isCurrentUser }: { entry: LeaderEntry; isCurrentUser
       {/* Points + Subscriptions */}
       <div className="flex items-center gap-1 flex-shrink-0 ml-2">
         {/* Points column */}
-        <div className="flex flex-col items-center min-w-[52px] text-right">
+        <div className="flex flex-col items-center min-w-[72px] max-w-[112px] text-right">
           <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-0.5 justify-end">
-            <Star className="h-2.5 w-2.5 text-primary" /> Points
+            <Star className="h-2.5 w-2.5 text-primary" /> {period === "weekly" ? "App points" : "Total points"}
           </span>
           <span className="font-bold text-base text-primary leading-tight">
             {entry.totalPoints.toLocaleString()}
+          </span>
+          <span
+            className="max-w-full text-[8px] leading-tight text-muted-foreground"
+            title={pointBreakdown(entry.appPoints, entry.contractPoints, entry.contractPointsStatus, period)}
+          >
+            {pointBreakdown(entry.appPoints, entry.contractPoints, entry.contractPointsStatus, period)}
           </span>
         </div>
         {/* Divider */}
@@ -359,7 +392,7 @@ function Board({ period, currentUserId }: { period: Period; currentUserId: numbe
 
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading leaderboard" data-testid="status-leaderboard-loading">
         <div className="flex justify-center items-end gap-3 h-44">
           {[...Array(3)].map((_, i) => (
             <div key={i} className={`flex-1 animate-pulse bg-muted rounded-t-xl ${i === 1 ? "h-28" : i === 0 ? "h-20" : "h-16"}`} />
@@ -430,6 +463,7 @@ function Board({ period, currentUserId }: { period: Period; currentUserId: numbe
               <PodiumSlot
                 key={cfg.pos}
                 entry={entry}
+                period={period}
                 pos={cfg.pos}
                 height={cfg.height}
                 ring={cfg.ring}
@@ -453,9 +487,9 @@ function Board({ period, currentUserId }: { period: Period; currentUserId: numbe
               Member
             </span>
             <div className="flex items-center gap-1 flex-shrink-0">
-              <div className="flex items-center gap-1 min-w-[52px] justify-end">
+                <div className="flex items-center gap-1 min-w-[72px] justify-end">
                 <Star className="h-3 w-3 text-primary" />
-                <span className="text-xs font-semibold text-primary uppercase tracking-wide">Points</span>
+                  <span className="text-xs font-semibold text-primary uppercase tracking-wide">{period === "weekly" ? "App points" : "Total points"}</span>
               </div>
               <div className="w-px h-4 bg-border mx-2" />
               <div className="flex items-center gap-1 min-w-[40px] justify-end">
@@ -471,6 +505,7 @@ function Board({ period, currentUserId }: { period: Period; currentUserId: numbe
               <LeaderRow
                 key={entry.userId}
                 entry={entry}
+                period={period}
                 isCurrentUser={!!(currentUserId && entry.userId === currentUserId)}
               />
             ))}
@@ -494,7 +529,7 @@ function Board({ period, currentUserId }: { period: Period; currentUserId: numbe
                 <span>Monad verified</span>
               </div>
             )}
-            <span className="ml-auto">Showing top {entries.length} · sorted by points</span>
+            <span className="ml-auto">Showing top {entries.length} · sorted by {period === "weekly" ? "app points" : "combined points"}</span>
           </div>
         </CardContent>
       </Card>
@@ -510,21 +545,29 @@ export default function Leaderboard() {
   const [period, setPeriod] = useState<Period>("alltime");
   const [myRank, setMyRank] = useState<MyRank | null>(null);
   const [rankLoading, setRankLoading] = useState(false);
+  const [rankError, setRankError] = useState("");
+  const [rankRetry, setRankRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
     if (!user) {
       setMyRank(null);
+      setRankError("");
       setRankLoading(false);
       return;
     }
     setRankLoading(true);
+    setRankError("");
     fetchMyRank(period)
       .then((r) => { if (active) setMyRank(r); })
-      .catch(() => { if (active) setMyRank(null); })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setMyRank(null);
+        setRankError(error instanceof Error ? error.message : "Your rank is temporarily unavailable.");
+      })
       .finally(() => { if (active) setRankLoading(false); });
     return () => { active = false; };
-  }, [user?.id, period]);
+  }, [user?.id, period, rankRetry]);
 
   return (
     <div className="space-y-6">
@@ -536,7 +579,7 @@ export default function Leaderboard() {
           </div>
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Leaderboard</h1>
-            <p className="text-muted-foreground text-sm">Top members ranked by streak points</p>
+            <p className="text-muted-foreground text-sm">All-time ranks combine app and contract points; weekly ranks use app points only.</p>
           </div>
         </div>
         {CONTRACT_DEPLOYED && chainUserCount !== undefined && (
@@ -569,6 +612,11 @@ export default function Leaderboard() {
           </Card>
         ) : myRank ? (
           <MyRankCard myRank={myRank} period={period} />
+        ) : rankError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+            <span>{rankError}</span>
+            <Button variant="outline" size="sm" onClick={() => setRankRetry(value => value + 1)}>Retry rank</Button>
+          </div>
         ) : null
       )}
 
@@ -588,11 +636,15 @@ export default function Leaderboard() {
           onClick={() => setPeriod("weekly")}
           className="h-8 text-xs"
         >
-          This Week
+          Last 7 Days
         </Button>
       </div>
 
-      {period === "weekly" && <p className="text-xs text-muted-foreground">Posts and likes cover the last 7 days. Points show each member's total earned points.</p>}
+      <p className="text-xs text-muted-foreground">
+        {period === "weekly"
+          ? "Weekly ranking uses app points only; contract points have no weekly history. Posts and likes cover the rolling last 7 days, and earlier app awards are not backfilled."
+          : "All-time ranking adds each member’s app points and verified contract points. Unavailable contract data is not counted as zero."}
+      </p>
       <Board key={`${period}:${user?.id ?? "guest"}`} period={period} currentUserId={user?.id} />
     </div>
   );

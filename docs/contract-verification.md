@@ -2,6 +2,12 @@
 
 ## Evidence
 
+For the current read-only runtime/payment recheck, use
+[subscription verification](SUBSCRIPTION-VERIFICATION.md). The compiler
+comparison and script commands recorded below are historical evidence;
+the referenced `verify-monad-v2.cjs` and `test-monad-v2.cjs` scripts are not
+present in the current checkout and were not rerun for the latest recheck.
+
 - Deployment: `0x616929D84ED483a26a568fC97A364e5c5eCBe39D`
 - Network: Monad Mainnet, RPC chain ID 143.
 - Source: user's complete pasted Solidity, preserved in `contracts/MonadFeetV2.sol`. The old `contracts/MonadFeet.sol` was not changed.

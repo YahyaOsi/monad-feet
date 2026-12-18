@@ -1,47 +1,71 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { Readable } from "stream";
-import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+import { pipeline } from "node:stream/promises";
+import {
+  ObjectStorageService, ObjectNotFoundError, UnsupportedStoredImageError,
+  UploadTooLargeError, UploadSizeMismatchError, InvalidImageContentError,
+} from "../lib/objectStorage";
+import { MAX_IMAGE_BYTES, parseImageUpload } from "../lib/imageUploadPolicy";
 import { db, mediaObjectsTable } from "@workspace/db";
 import { canonicalObjectPath, mediaEvidence, mayReadMedia, viewerId, verifiedCreatorIds } from "../lib/contentPrivacy";
-
-function parseUploadUrlBody(body: unknown): { name: string; size: number; contentType: string } | null {
-  if (!body || typeof body !== "object") return null;
-  const b = body as Record<string, unknown>;
-  if (typeof b.name !== "string" || typeof b.contentType !== "string") return null;
-  const size = typeof b.size === "number" ? b.size : parseInt(String(b.size), 10);
-  if (isNaN(size)) return null;
-  return { name: b.name, size, contentType: b.contentType };
-}
+import { completeCapacityWork, requestCapacity } from "../lib/requestCapacity";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 
-/**
- * POST /storage/uploads/request-url
- *
- * Request a presigned URL for file upload.
- * The client sends JSON metadata (name, size, contentType) — NOT the file.
- * Then uploads the file directly to the returned presigned URL.
- */
-router.post("/storage/uploads/request-url", async (req: Request, res: Response) => {
-  const parsed = parseUploadUrlBody(req.body);
+// Limit buffered uploads independently of other API work.
+router.put("/storage/uploads", requestCapacity(4), async (req: Request, res: Response) => {
+  const rawContentType = req.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  let name: string;
+  try { name = decodeURIComponent(req.get("x-upload-name") ?? "upload"); }
+  catch { res.status(400).json({ error: "Invalid image name" }); return; }
+  const rawLength = req.get("content-length");
+  const declaredSize = rawLength === undefined ? undefined : Number(rawLength);
+  if (rawLength !== undefined && (!/^\d+$/.test(rawLength) || !Number.isSafeInteger(declaredSize))) {
+    res.status(400).json({ error: "Invalid Content-Length" }); return;
+  }
+  if (declaredSize !== undefined && declaredSize > MAX_IMAGE_BYTES) {
+    res.status(413).json({ error: "Image exceeds the 10 MiB upload limit" }); return;
+  }
+  if (req.get("content-encoding") && req.get("content-encoding") !== "identity") {
+    res.status(415).json({ error: "Compressed uploads are not supported" }); return;
+  }
+  const parsed = parseImageUpload({ name, size: declaredSize ?? 1, contentType: rawContentType });
   if (!parsed) {
-    res.status(400).json({ error: "Missing or invalid required fields" });
+    res.status(400).json({ error: "Choose a PNG, JPEG, GIF, WebP, or AVIF image up to 10 MiB." });
     return;
   }
-
   try {
-    const { name, size, contentType } = parsed;
-
-    const uploadURL = await objectStorageService.getObjectEntityUploadURL();
-    const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
     const ownerId = await viewerId(req);
-    if (!ownerId || !canonicalObjectPath(objectPath)) { res.status(403).json({ error: "Invalid upload owner or path" }); return; }
-    await db.insert(mediaObjectsTable).values({ objectPath, ownerId, visibility: "unbound" });
-    res.json({ uploadURL, objectPath, metadata: { name, size, contentType } });
+    if (!ownerId) { res.status(403).json({ error: "Invalid upload owner" }); return; }
+    const uploaded = await objectStorageService.uploadManagedImage(req, parsed.contentType, declaredSize);
+    try {
+      await db.insert(mediaObjectsTable).values({
+        objectPath: uploaded.objectPath, ownerId, visibility: "unbound",
+      });
+    } catch (error) {
+      await objectStorageService.deleteObjectEntity(uploaded.objectPath);
+      throw error;
+    }
+    res.status(201).json({
+      objectPath: uploaded.objectPath,
+      metadata: { name: parsed.name, size: uploaded.size, contentType: parsed.contentType },
+    });
   } catch (error) {
-    req.log.error({ err: error }, "Error generating upload URL");
-    res.status(500).json({ error: "Failed to generate upload URL" });
+    if (error instanceof UploadTooLargeError) {
+      res.status(413).json({ error: "Image exceeds the 10 MiB upload limit" }); return;
+    }
+    if (error instanceof UploadSizeMismatchError) {
+      res.status(400).json({ error: "Upload size did not match Content-Length" }); return;
+    }
+    if (error instanceof InvalidImageContentError) {
+      res.status(415).json({ error: "Image bytes do not match the selected image type" }); return;
+    }
+    req.log.error({ err: error }, "Error storing image");
+    if (res.destroyed || res.headersSent) return;
+    res.status(500).json({ error: "Failed to store image" });
+  } finally {
+    completeCapacityWork(res);
   }
 });
 
@@ -72,9 +96,9 @@ router.get("/storage/public-objects/*filePath", async (req: Request, res: Respon
     if (physicalPath === privateDir || physicalPath.startsWith(`${privateDir}/`)) {
       res.status(403).json({ error: "Private objects require their protected route" }); return;
     }
-    const evidence = await mediaEvidence();
     const keys = [`/api/storage/public-objects/${filePath}`, `/storage/public-objects/${filePath}`,
       `https://storage.googleapis.com${physicalPath}`];
+    const evidence = await mediaEvidence(keys);
     const viewer = await viewerId(req);
     const subscriptions = viewer === null ? new Set<number>() : await verifiedCreatorIds(viewer);
     for (const key of keys) {
@@ -92,13 +116,16 @@ router.get("/storage/public-objects/*filePath", async (req: Request, res: Respon
 
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
-      nodeStream.pipe(res);
+      await pipeline(nodeStream, res);
     } else {
       res.end();
     }
   } catch (error) {
     req.log.error({ err: error }, "Error serving public object");
+    if (res.destroyed || res.headersSent) return;
     res.status(500).json({ error: "Failed to serve public object" });
+  } finally {
+    completeCapacityWork(res);
   }
 });
 
@@ -119,32 +146,39 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     }
     const viewer = await viewerId(req);
     const subscribed = viewer === null ? new Set<number>() : await verifiedCreatorIds(viewer);
-    if (!mayReadMedia((await mediaEvidence()).get(objectPath), viewer, subscribed)) {
+    if (!mayReadMedia((await mediaEvidence([objectPath])).get(objectPath), viewer, subscribed)) {
       res.status(403).json({ error: "Object access denied" }); return;
     }
     const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
 
-    const response = await objectStorageService.downloadObject(objectFile);
+    const response = await objectStorageService.downloadObject(objectFile, { managedImageOnly: true });
 
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
     res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
     res.vary("Cookie");
 
     if (response.body) {
-      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
-      nodeStream.pipe(res);
+      await pipeline(Readable.fromWeb(response.body as ReadableStream<Uint8Array>), res);
     } else {
       res.end();
     }
   } catch (error) {
+    if (error instanceof UnsupportedStoredImageError) {
+      res.status(415).json({ error: "Unsupported stored image" });
+      return;
+    }
     if (error instanceof ObjectNotFoundError) {
       req.log.warn({ err: error }, "Object not found");
       res.status(404).json({ error: "Object not found" });
       return;
     }
     req.log.error({ err: error }, "Error serving object");
+    if (res.destroyed || res.headersSent) return;
     res.status(500).json({ error: "Failed to serve object" });
+  } finally {
+    completeCapacityWork(res);
   }
 });
 

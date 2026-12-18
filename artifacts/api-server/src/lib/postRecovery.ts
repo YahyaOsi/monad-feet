@@ -78,7 +78,7 @@ export async function recoverPostReceipt(
       const events = pages.flat().filter(log => !log.removed && log.transactionHash);
       if (events.length) {
         const matchedUri = events[0].args.contentUri;
-        if (events.length !== 1 || !matchedUri || !allowedUris.has(matchedUri)) throw new InvalidReceiptError("The on-chain publication does not match this draft. No new transaction was requested.");
+        if (events.length !== 1 || !matchedUri || !allowedUris.has(matchedUri)) throw new InvalidReceiptError("The publication on Monad does not match this draft. No new transaction was requested.");
         const txHash = events[0].transactionHash!;
         await verify("post", txHash, wallet, id, matchedUri, client);
         return { anchored: true, txHash };
@@ -100,7 +100,7 @@ export async function recoverPostReceipt(
   });
   const matches = logs.filter(log => !log.removed && log.transactionHash && !!log.args.contentUri && allowedUris.has(log.args.contentUri));
   if (matches.length !== 1) {
-    throw new InvalidReceiptError("The existing on-chain post does not match this draft. Your original draft is kept; no new transaction was requested.");
+    throw new InvalidReceiptError("The existing post on Monad does not match this draft. Your original draft is kept; no new transaction was requested.");
   }
   const txHash = matches[0].transactionHash!;
   await verify("post", txHash, wallet, id, matches[0].args.contentUri!, client);

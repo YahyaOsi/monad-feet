@@ -99,6 +99,9 @@ test("DM production handlers and PostgreSQL regression (rollback only, no server
       people.push({ ...person, wallet, token });
     }
     const [me, sentOnly, receivedOnly, stranger, creator] = people;
+    await t.test("signed member with no messages receives an empty conversation list", async () => {
+      assert.deepEqual(await inbox(me), []);
+    });
     async function message(sender, recipient, content, at, read = false) {
       const { rows: [row] } = await client.query(
         "INSERT INTO direct_messages(sender_id,recipient_id,content,created_at,read_at) VALUES($1,$2,$3,$4,$5) RETURNING id",

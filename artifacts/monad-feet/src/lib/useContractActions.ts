@@ -18,6 +18,15 @@ import {
 
 export { CONTRACT_DEPLOYED, GAME_ENABLED };
 
+async function boundPostPreflight<T>(check: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([check, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Monad is slow to respond. No wallet request was opened; retry when your connection is stable.")), 12_000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 export function useContractActions() {
   const { writeContractAsync } = useWriteContract();
   const { address, chainId } = useAccount();
@@ -32,16 +41,20 @@ export function useContractActions() {
     args: readonly unknown[],
     value?: bigint,
     onSubmitted?: (hash: string) => void,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    beforeWrite?: () => Promise<void>
   ): Promise<string | null> {
-    if (!CONTRACT_DEPLOYED) throw new Error("Monad Feet contract writes are unavailable.");
+    if (!CONTRACT_DEPLOYED) throw new Error("MoFeet contract writes are unavailable.");
     if (!address) throw new Error("Connect a wallet before signing.");
     if (chainId !== MONAD_MAINNET_CHAIN_ID) throw new Error("Switch your wallet to Monad Mainnet.");
     if (!publicClient) throw new Error("Monad Mainnet RPC is unavailable.");
-    const code = await publicClient.getCode({ address: MONAD_FEET_CONTRACT_ADDRESS });
-    if (!code || code === "0x" || keccak256(code).toLowerCase() !== EXPECTED_RUNTIME_CODE_HASH) {
-      throw new Error("The platform contract does not match the checked Monad deployment.");
-    }
+    const checkRuntime = async () => {
+      const code = await publicClient.getCode({ address: MONAD_FEET_CONTRACT_ADDRESS });
+      if (!code || code === "0x" || keccak256(code).toLowerCase() !== EXPECTED_RUNTIME_CODE_HASH) {
+        throw new Error("The platform contract does not match the checked Monad deployment.");
+      }
+    };
+    if (functionName !== "createPost") await checkRuntime();
     if (functionName === "playFeetGame" && !GAME_ENABLED) {
       throw new Error("Feet game payments are paused.");
     }
@@ -59,7 +72,7 @@ export function useContractActions() {
       }
     }
     // Simulate first so reverts surface before the wallet prompt.
-    await publicClient.simulateContract({
+    const simulate = () => publicClient.simulateContract({
       address: MONAD_FEET_CONTRACT_ADDRESS,
       abi: MONAD_FEET_ABI,
       account: address,
@@ -67,7 +80,11 @@ export function useContractActions() {
       args,
       ...(value !== undefined ? { value } : {}),
     } as unknown as Parameters<typeof publicClient.simulateContract>[0]);
+    if (functionName === "createPost") await boundPostPreflight(Promise.all([checkRuntime(), simulate()]));
+    else await simulate();
     assertCurrent?.();
+    try { await beforeWrite?.(); assertCurrent?.(); }
+    catch (error) { throw Object.assign(new Error(error instanceof Error ? error.message : "Wallet preparation failed"), { beforeWalletSubmission: true }); }
     const hash = await writeContractAsync({
       address: MONAD_FEET_CONTRACT_ADDRESS,
       abi: MONAD_FEET_ABI,
@@ -84,7 +101,9 @@ export function useContractActions() {
         onReplaced: ({ transactionReceipt }: { transactionReceipt: { transactionHash: `0x${string}` } }) => onSubmitted?.(transactionReceipt.transactionHash),
       } : {}),
     });
-    if (receipt.status !== "success") throw new Error(`Monad transaction reverted: ${hash}`);
+    if (receipt.status !== "success") throw Object.assign(
+      new Error(`Monad transaction reverted: ${hash}. Network gas may still have been charged.`),
+      { code: "TRANSACTION_REVERTED" });
     return functionName === "createPost" ? receipt.transactionHash : hash;
   }
 
@@ -96,8 +115,8 @@ export function useContractActions() {
       call("registerUser", [username, inviteCode], undefined, onSubmitted, assertCurrent),
 
     /** Anchor a DB post onchain. Call after getting postId from DB. */
-    createPostOnChain: (postId: number, contentUri: string, onSubmitted?: (hash: string) => void, assertCurrent?: () => void) =>
-      call("createPost", [BigInt(postId), contentUri], undefined, onSubmitted, assertCurrent),
+    createPostOnChain: (postId: number, contentUri: string, onSubmitted?: (hash: string) => void, assertCurrent?: () => void, beforeWrite?: () => Promise<void>) =>
+      call("createPost", [BigInt(postId), contentUri], undefined, onSubmitted, assertCurrent, beforeWrite),
 
     /** Like a post onchain. Call before updating DB. */
     likePostOnChain: (postId: number, onSubmitted?: (hash: string) => void, assertCurrent?: () => void) =>
@@ -112,15 +131,15 @@ export function useContractActions() {
       call("subscribe", [creatorAddress], parseEther(priceMonEther), onSubmitted),
 
     /** Daily streak check in onchain. Call before updating DB. */
-    dailyCheckinOnChain: (onSubmitted?: (hash: string) => void) =>
-      call("dailyCheckin", [], undefined, onSubmitted),
+    dailyCheckinOnChain: (onSubmitted?: (hash: string) => void, assertCurrent?: () => void) =>
+      call("dailyCheckin", [], undefined, onSubmitted, assertCurrent),
 
     /**
      * Pay for a feet-care action (1 wash, 2 massage, 3 pedicure). The exact wei
      * value is sent to the contract; onSubmitted fires once a hash exists.
      */
-    playFeetGameOnChain: (actionType: number, valueWei: bigint, onSubmitted?: (hash: string) => void) =>
-      call("playFeetGame", [actionType], valueWei, onSubmitted),
+    playFeetGameOnChain: (actionType: number, valueWei: bigint, onSubmitted?: (hash: string) => void, assertCurrent?: () => void) =>
+      call("playFeetGame", [actionType], valueWei, onSubmitted, assertCurrent),
 
     /** Anchor a profile update onchain. Call after saving to DB. */
     updateProfileOnChain: (name: string, bio: string, avatarUri: string) =>

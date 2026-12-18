@@ -36,9 +36,9 @@ export function AnalyticsPageTracker() {
   return null;
 }
 
-const description = "Optional PostHog analytics helps us understand page visits and completed actions. "
-  + "A random browser ID is stored only if you accept. We don't send wallet addresses, usernames, "
-  + "post content, messages, or search terms, and we don't record sessions.";
+const description = "Optional PostHog analytics helps us understand page visits and completed actions. If you accept while signed in, "
+  + "we link your MoFeet account ID, email, and name to those events and record monthly subscription amounts in MON. "
+  + "We never send wallet addresses, usernames, post content, transaction hashes, messages, or search terms, and we do not record sessions.";
 
 export function AnalyticsConsentBanner() {
   const { user } = useUser();
@@ -57,9 +57,9 @@ export function AnalyticsConsentBanner() {
   }
   const decide = (value: Exclude<AnalyticsConsent, null>) => setOpen(!choose(value));
   return (
-    <section aria-label="Optional analytics" className="fixed inset-x-3 bottom-24 z-[80] rounded-xl border bg-background p-4 shadow-xl md:inset-x-auto md:bottom-4 md:right-4 md:max-w-md"
+    <section aria-label="Optional analytics" className={`fixed inset-x-3 ${user ? "bottom-24" : "bottom-3"} z-[80] rounded-xl border bg-background p-4 shadow-xl md:inset-x-auto md:bottom-4 md:right-4 md:max-w-md`}
       data-testid="analytics-consent-banner">
-      <h2 className="font-semibold">Help improve MonadFeet</h2>
+      <h2 className="font-semibold">Help improve MoFeet</h2>
       <p className="mt-2 text-sm text-muted-foreground">{description}</p>
       <p className="mt-2 text-xs text-muted-foreground">You can change this choice in Settings. Turning it off stops future collection in this browser.</p>
       {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
@@ -91,7 +91,7 @@ export function AnalyticsPrivacySettings() {
           <Button variant={active ? "outline" : "default"} onClick={() => choose(active ? "declined" : "accepted")}
             data-testid="button-toggle-analytics">{active ? "Turn off analytics" : "Allow analytics"}</Button>
         )}
-        <p className="text-xs text-muted-foreground">Turning it off stops future collection and removes the analytics browser ID. It does not erase events already sent.</p>
+        <p className="text-xs text-muted-foreground">Turning it off stops future collection and resets this browser’s analytics identity. It does not erase events already sent.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>

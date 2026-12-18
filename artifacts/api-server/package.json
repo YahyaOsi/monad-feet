@@ -9,6 +9,7 @@
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:privacy": "RUN_DATABASE_TESTS=1 pnpm --filter @workspace/scripts exec tsx --test ../artifacts/api-server/src/lib/contentPrivacy.integration.test.mjs",
+    "test:storage-limits": "RUN_OBJECT_STORAGE_TESTS=1 pnpm --filter @workspace/scripts exec tsx --test ../artifacts/api-server/src/lib/objectStorage.upload.integration.test.mjs",
     "test:dm": "RUN_DATABASE_TESTS=1 pnpm --filter @workspace/scripts exec tsx --test ../artifacts/api-server/src/lib/dmConversations.integration.test.mjs",
     "test:invites": "RUN_DATABASE_TESTS=1 pnpm --filter @workspace/scripts exec tsx --test ../artifacts/api-server/src/lib/inviteCodes.integration.test.mjs",
     "test:community": "RUN_DATABASE_TESTS=1 pnpm --filter @workspace/scripts exec tsx --test ../artifacts/api-server/src/lib/community.integration.test.mjs"

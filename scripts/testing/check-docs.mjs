@@ -13,6 +13,7 @@ const files = [
   "docs/BUILD-WINDOW.md",
   "docs/CI.md",
   "docs/DEMO.md",
+  "docs/DEPENDENCY-SECURITY.md",
   "docs/VERIFICATION.md",
   "scripts/testing/README.md",
 ];

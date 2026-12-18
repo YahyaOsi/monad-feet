@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Menu, X, ArrowUpRight } from "lucide-react";
+import { Menu, X } from "lucide-react";
+import { SiTelegram, SiX } from "react-icons/si";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PROJECT_SOCIALS, useBetaStatus } from "@/lib/publicSite";
 import "./public.css";
@@ -47,9 +48,28 @@ export function Reveal({ children, className = "", delay = 0 }: { children: Reac
   );
 }
 
-export function ExternalLink({ href, children, testId, className = "" }: { href: string; children: ReactNode; testId: string; className?: string }) {
+export function ExternalLink({
+  href,
+  children,
+  testId,
+  className = "",
+  ariaLabel,
+}: {
+  href: string;
+  children: ReactNode;
+  testId: string;
+  className?: string;
+  ariaLabel?: string;
+}) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={className} data-testid={testId}>
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+      data-testid={testId}
+      aria-label={ariaLabel}
+    >
       {children}
     </a>
   );
@@ -60,6 +80,7 @@ const NAV = [
   { href: "/docs", label: "Docs", id: "docs" },
   { href: "/roadmap", label: "Roadmap", id: "roadmap" },
 ];
+const APP_LINK = { href: "/app", label: "Open app", id: "app" };
 
 export function PublicShell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
@@ -83,7 +104,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3 sm:px-8">
           <Link href="/" className="flex items-center gap-2 font-bold tracking-tight" data-testid="link-brand-home">
             <FootMark className="h-6 w-4" rotate={-12} />
-            <span>Monad Feet</span>
+            <span>MoFeet</span>
             {isBeta && (
               <span className="mfp-sun mfp-mono ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest" data-testid="badge-beta">Beta</span>
             )}
@@ -95,8 +116,9 @@ export function PublicShell({ children }: { children: ReactNode }) {
               </Link>
             ))}
             <ExternalLink href={PROJECT_SOCIALS.x} testId="link-nav-x" className="mfp-navlink inline-flex items-center gap-1">
-              X <ArrowUpRight className="h-3 w-3" />
+              <SiX className="h-3 w-3" aria-hidden /> {PROJECT_SOCIALS.xHandle}
             </ExternalLink>
+            <Link href={APP_LINK.href} className="mfp-btn mfp-violet ml-2 !py-2 text-sm" data-testid="link-nav-app">{APP_LINK.label}</Link>
           </nav>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -124,10 +146,25 @@ export function PublicShell({ children }: { children: ReactNode }) {
                 </li>
               ))}
               <li>
-                <ExternalLink href={PROJECT_SOCIALS.x} testId="link-mobile-x" className="block rounded-xl px-3 py-3 text-xl font-semibold">X</ExternalLink>
+                <Link href="/app" onClick={() => setOpen(false)} className="mfp-btn mfp-violet mb-2 w-full justify-center text-lg" data-testid="link-mobile-app">Open app</Link>
               </li>
-              <li>
-                <ExternalLink href={PROJECT_SOCIALS.telegram} testId="link-mobile-telegram" className="block rounded-xl px-3 py-3 text-xl font-semibold">Telegram</ExternalLink>
+              <li className="flex items-center gap-3 px-3 pt-2">
+                <ExternalLink
+                  href={PROJECT_SOCIALS.x}
+                  testId="link-mobile-x"
+                  ariaLabel="MoFeet on X"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border mfp-line transition-opacity hover:opacity-80"
+                >
+                  <SiX className="h-5 w-5" aria-hidden />
+                </ExternalLink>
+                <ExternalLink
+                  href={PROJECT_SOCIALS.telegram}
+                  testId="link-mobile-telegram"
+                  ariaLabel="MoFeet on Telegram"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border mfp-line transition-opacity hover:opacity-80"
+                >
+                  <SiTelegram className="h-5 w-5" aria-hidden />
+                </ExternalLink>
               </li>
             </ul>
           </nav>
@@ -137,23 +174,40 @@ export function PublicShell({ children }: { children: ReactNode }) {
       <footer className="border-t mfp-line">
         <div className="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:px-8 md:grid-cols-[1.5fr_1fr_1fr]">
           <div>
-            <p className="mfp-display text-4xl">Monad Feet</p>
-            <p className="mfp-muted mt-3 max-w-xs text-sm">A social and creator community on Monad Mainnet.</p>
+            <Link href="/" className="mfp-display block text-4xl" data-testid="link-footer-brand">MoFeet</Link>
+            <p className="mfp-muted mt-3 max-w-xs text-sm">Exclusive posts and photos for people who support your work.</p>
           </div>
           <div>
             <p className="mfp-mono text-xs uppercase tracking-widest mfp-muted">Read</p>
             <ul className="mt-3 space-y-2 text-sm">
               <li><Link href="/docs" data-testid="link-footer-docs">Documentation</Link></li>
+              <li><Link href="/creators" data-testid="link-footer-creators">For creators</Link></li>
+              <li><Link href="/chog" data-testid="link-footer-chog">CHOG NFT access</Link></li>
               <li><Link href="/roadmap" data-testid="link-footer-roadmap">Roadmap</Link></li>
               <li><Link href="/" data-testid="link-footer-home">Home</Link></li>
+              <li><Link href="/app" data-testid="link-footer-app">Open app</Link></li>
             </ul>
           </div>
           <div>
             <p className="mfp-mono text-xs uppercase tracking-widest mfp-muted">Follow</p>
-            <ul className="mt-3 space-y-2 text-sm">
-              <li><ExternalLink href={PROJECT_SOCIALS.x} testId="link-footer-x">X, @MonadFeet</ExternalLink></li>
-              <li><ExternalLink href={PROJECT_SOCIALS.telegram} testId="link-footer-telegram">Telegram, @MonadFeet</ExternalLink></li>
-            </ul>
+            <div className="mt-3 flex items-center gap-3">
+              <ExternalLink
+                href={PROJECT_SOCIALS.x}
+                testId="link-footer-x"
+                ariaLabel="MoFeet on X"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border mfp-line transition-opacity hover:opacity-80"
+              >
+                <SiX className="h-4 w-4" aria-hidden />
+              </ExternalLink>
+              <ExternalLink
+                href={PROJECT_SOCIALS.telegram}
+                testId="link-footer-telegram"
+                ariaLabel="MoFeet on Telegram"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border mfp-line transition-opacity hover:opacity-80"
+              >
+                <SiTelegram className="h-4 w-4" aria-hidden />
+              </ExternalLink>
+            </div>
           </div>
         </div>
       </footer>

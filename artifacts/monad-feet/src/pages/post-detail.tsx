@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Link, useParams, useLocation } from "wouter";
+import { useState, useEffect, useRef } from "react";
+import { Link, useParams, useLocation, useSearch } from "wouter";
 import { useUser } from "@/context/UserContext";
 import { useGetPost } from "@workspace/api-client-react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ArrowLeft, Heart, ExternalLink, Loader2, Link2, Shield,
-  MessageSquare, Share2, Check, Trash2, Send, Lock, Reply
+  MessageSquare, Share2, Check, Trash2, Send, Reply
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useAccount } from "wagmi";
@@ -19,6 +19,11 @@ import { CONTRACT_DEPLOYED } from "@/lib/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetPostQueryKey, getListPostsQueryKey } from "@workspace/api-client-react";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { isPublicShare } from "@/lib/seo";
+import { ExclusiveTeaser } from "@/components/post/ExclusiveTeaser";
+import { usePostLocked } from "@/hooks/usePostAccess";
+import { readShareIntent, withoutShareIntent, type ShareIntent } from "@/lib/shareNavigation";
+import { PostDetailSkeleton } from "@/components/LoadingStates";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -68,36 +73,46 @@ async function postComment(postId: number, content: string, parentCommentId: num
     headers: { "Content-Type": "application/json", "x-wallet-address": wallet },
     body: JSON.stringify({ content, parentCommentId }),
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error("Could not post your comment. Please try again.");
   return res.json();
 }
 
 async function deleteComment(commentId: number): Promise<void> {
   const wallet = localStorage.getItem("mf_wallet_address") ?? "";
-  await fetch(`${BASE}/api/comments/${commentId}`, {
+  const res = await fetch(`${BASE}/api/comments/${commentId}`, {
     method: "DELETE",
     headers: { "x-wallet-address": wallet },
   });
+  if (!res.ok) throw new Error("Could not delete this comment. Please try again.");
 }
 
-export default function PostDetail({ promptLogin }: { promptLogin: () => void }) {
+type LoginPrompt = (intent?: ShareIntent, replyId?: number) => void;
+
+export default function PostDetail({ promptLogin }: { promptLogin: LoginPrompt }) {
   const params = useParams();
   const postId = Number(params.postId);
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
+  const search = useSearch();
+  const requestedIntent = readShareIntent(location, search);
+  const commentInput = useRef<HTMLTextAreaElement>(null);
+  const subscribeButton = useRef<HTMLButtonElement>(null);
+  const [resumedReplyId, setResumedReplyId] = useState<number | null>(null);
   const { user } = useUser();
   const viewerScope = user ? `${user.id}:${user.walletAddress.toLowerCase()}` : "guest";
   const { address } = useAccount();
   const queryClient = useQueryClient();
 
-  const { data: post, isLoading, isError: postError, error: postQueryError } = useGetPost(postId, {
+  const { data: post, isLoading, isError: postError, error: postQueryError, refetch: refetchPost } = useGetPost(postId, {
     query: {
-      enabled: Number.isSafeInteger(postId) && postId > 0,
+      enabled: isPublicShare(`/post/${params.postId ?? ""}`),
       queryKey: [...getGetPostQueryKey(postId), viewerScope],
+      refetchInterval: user ? 15_000 : false,
     },
     request: { credentials: user ? "include" : "omit" },
   });
 
-  const { isLiked, likeCount, usingChainCount, liking, handleLikeToggle } = usePostLike(post, promptLogin, !!(post?.isPaid && !post?.isSubscribedToAuthor));
+  const locked = usePostLocked(post, user?.id);
+  const { isLiked, likeCount, usingChainCount, liking, handleLikeToggle } = usePostLike(post, promptLogin, locked);
   const [copied, setCopied] = useState(false);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
@@ -107,7 +122,19 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
   const [submitting, setSubmitting] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentsError, setCommentsError] = useState<string | null>(null);
-  const canLoadComments = !!post && !(post.isPaid && !post.isSubscribedToAuthor);
+  const [commentActionError, setCommentActionError] = useState<string | null>(null);
+  const canLoadComments = !!post && !locked;
+  useEffect(() => {
+    if (!user || !post || !requestedIntent) return;
+    if (requestedIntent.intent === "subscribe") subscribeButton.current?.focus();
+    else if (requestedIntent.intent === "comment" || requestedIntent.intent === "reply") {
+      if (canLoadComments && !commentsLoaded) return;
+      if (requestedIntent.intent === "reply" && comments?.some(c => c.id === Number(requestedIntent.replyId))) {
+        setResumedReplyId(Number(requestedIntent.replyId));
+      } else commentInput.current?.focus();
+    }
+    navigate(withoutShareIntent(location, search), { replace: true });
+  }, [user, post, location, search, requestedIntent, canLoadComments, commentsLoaded, comments, navigate]);
   useEffect(() => {
     let cancelled = false;
     setComments(null); setCommentsLoaded(false); setCommentsError(null);
@@ -126,11 +153,13 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
     return () => { cancelled = true; clearInterval(timer); };
   }, [postId, viewerScope, canLoadComments]);
 
+  const isPaidPost = Boolean((post as (typeof post & { isPaid?: boolean }) | undefined)?.isPaid);
   usePageMetadata(
-    post ? `Post by @${post.authorUsername ?? post.authorName ?? "creator"} on Monad Feet` : "Monad Feet post",
-    (post as (typeof post & { isPaid?: boolean }) | undefined)?.isPaid
-      ? "An exclusive post on Monad Feet. Visit the creator profile to learn more."
-      : (post?.content || "A public post on Monad Feet."),
+    post ? `Post by @${post.authorUsername ?? post.authorName ?? "creator"} on MoFeet` : "MoFeet post",
+    isPaidPost
+      ? (post?.teaserText || "An exclusive post on MoFeet. Visit the creator profile to learn more.")
+      : (post?.content || "A public post on MoFeet."),
+    !!post && !isPaidPost,
   );
 
   const handleShare = async () => {
@@ -162,33 +191,49 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
   };
 
   const handleSubmitComment = async () => {
-    if (!user) { promptLogin(); return; }
+    if (!user) { promptLogin("comment"); return; }
     if (!commentText.trim() || submitting) return;
     setSubmitting(true);
-    const newComment = await postComment(postId, commentText.trim());
-    if (newComment) {
-      setComments((prev) => [newComment, ...(prev ?? [])]);
-      setCommentText("");
-    }
-    setSubmitting(false);
+    setCommentActionError(null);
+    try {
+      const newComment = await postComment(postId, commentText.trim());
+      if (newComment) {
+        setComments((prev) => [newComment, ...(prev ?? [])]);
+        setCommentText("");
+      }
+    } catch {
+      setCommentActionError("Could not post your comment. Your text is still here. Please try again.");
+    } finally { setSubmitting(false); }
   };
 
   const handleReply = async (parentId: number, text: string): Promise<boolean> => {
-    if (!user) { promptLogin(); return false; }
-    const created = await postComment(postId, text, parentId);
-    if (!created) return false;
-    setComments((prev) => [...(prev ?? []), { ...created, parentCommentId: created.parentCommentId ?? parentId }]);
-    return true;
+    if (!user) { promptLogin("reply", parentId); return false; }
+    try {
+      const created = await postComment(postId, text, parentId);
+      if (!created) return false;
+      setComments((prev) => [...(prev ?? []), { ...created, parentCommentId: created.parentCommentId ?? parentId }]);
+      return true;
+    } catch { return false; }
   };
 
   const handleDeleteComment = async (commentId: number) => {
     if (!user) { promptLogin(); return; }
-    await deleteComment(commentId);
+    setCommentActionError(null);
+    try { await deleteComment(commentId); }
+    catch {
+      setCommentActionError("Could not delete this comment. Nothing was removed from this view. Please try again.");
+      return;
+    }
     // Replies are promoted by the server, so reload instead of pruning locally.
     try {
       setComments(await fetchComments(postId, !!user));
     } catch {
-      setComments((prev) => (prev ?? []).filter((c) => c.id !== commentId));
+      setComments((prev) => {
+        const parent = prev?.find(c => c.id === commentId)?.parentCommentId ?? null;
+        return (prev ?? []).filter(c => c.id !== commentId).map(c =>
+          c.parentCommentId === commentId ? { ...c, parentCommentId: parent } : c);
+      });
+      setCommentActionError("Comment deleted. Could not refresh replies. Please reload to check the latest replies.");
     }
   };
 
@@ -198,19 +243,18 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
         <Link href="/feed" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Back to Feed
         </Link>
-        <Card className="animate-pulse h-96" role="status" aria-label="Loading post" />
+        <PostDetailSkeleton onRetry={() => void refetchPost()} />
       </div>
     );
   }
   if (postError && (postQueryError as { status?: number } | null)?.status !== 404) {
-    return <div className="py-12 text-center" role="alert">Could not load this post. Please try again.</div>;
+    return <div className="py-12 text-center space-y-3"><p role="alert">Could not load this post.</p><Button variant="outline" onClick={() => void refetchPost()}>Retry</Button></div>;
   }
   if (!post) return <div className="py-12 text-center">Post not found.</div>;
 
-  const isChainVerified = !!post.onChainTxHash;
+  const isChainVerified = !locked && !!post.onChainTxHash;
   const initials = post.authorName?.slice(0, 2).toUpperCase() ?? "??";
-  const locked = (post as typeof post & { isPaid?: boolean; isSubscribedToAuthor?: boolean }).isPaid
-    && !(post as typeof post & { isSubscribedToAuthor?: boolean }).isSubscribedToAuthor;
+  const authorPath = `/profile/${post.authorId}`;
 
   return (
     <div className="space-y-4 pb-20 max-w-2xl mx-auto">
@@ -221,17 +265,15 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
       <Card className="overflow-hidden">
         {/* Image */}
         {locked ? (
-          <div className="aspect-video bg-gradient-to-br from-primary/20 to-muted flex flex-col items-center justify-center gap-3 text-center p-4" data-testid="status-locked-post">
-            <Lock className="h-8 w-8 text-primary" />
-            <p className="font-semibold">Exclusive content</p>
-            <p className="text-sm text-muted-foreground">Subscribe to unlock this post.</p>
+          <ExclusiveTeaser post={post}>
             <Button
+              ref={subscribeButton}
               data-testid="button-subscribe-detail"
-              onClick={() => user ? navigate(`/profile/${post.authorId}`) : promptLogin()}
+              onClick={() => user ? navigate(`${authorPath}?intent=subscribe`) : promptLogin("subscribe")}
             >
               Subscribe to @{post.authorUsername}
             </Button>
-          </div>
+          </ExclusiveTeaser>
         ) : post.imageUrl ? (
           <div className="w-full bg-muted">
             {failedImageUrl === post.imageUrl ? (
@@ -246,14 +288,14 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
         ) : null}
 
         <CardHeader className="p-5 pb-3 flex flex-row items-center gap-3">
-          <Link href={`/profile/${post.authorId}`}>
+          <Link href={authorPath}>
             <Avatar className="h-11 w-11 cursor-pointer ring-2 ring-transparent hover:ring-primary/30 transition-all">
               <AvatarImage src={post.authorAvatarUrl ?? ""} />
               <AvatarFallback className="bg-primary/10 text-primary font-bold">{initials}</AvatarFallback>
             </Avatar>
           </Link>
           <div className="flex-1">
-            <Link href={`/profile/${post.authorId}`} className="font-semibold hover:underline">{post.authorName}</Link>
+            <Link href={authorPath} className="font-semibold hover:underline">{post.authorName}</Link>
             <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
               <span>@{post.authorUsername}</span>
               <span>·</span>
@@ -335,6 +377,7 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
           </h2>
 
           {/* New comment input */}
+          {commentActionError && <p role="alert" className="text-sm text-destructive">{commentActionError}</p>}
           {commentsLoaded && user ? (
             <Card>
               <CardContent className="p-4 space-y-3">
@@ -346,6 +389,7 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
                     </AvatarFallback>
                   </Avatar>
                   <Textarea
+                    ref={commentInput}
                     placeholder="Write a comment…"
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
@@ -369,7 +413,7 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
               </CardContent>
             </Card>
           ) : commentsLoaded ? (
-            <Button variant="outline" className="w-full" onClick={promptLogin} data-testid="button-sign-in-to-comment">
+            <Button variant="outline" className="w-full" onClick={() => promptLogin("comment")} data-testid="button-sign-in-to-comment">
               Sign in to write a comment
             </Button>
           ) : null}
@@ -401,6 +445,7 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
                   onReply={handleReply}
                   signedIn={!!user}
                   promptLogin={promptLogin}
+                  resumedReplyId={resumedReplyId}
                 />
               ))}
             </div>
@@ -418,14 +463,15 @@ export default function PostDetail({ promptLogin }: { promptLogin: () => void })
   );
 }
 
-function CommentNode({ node, depth, canDelete, onDelete, onReply, signedIn, promptLogin }: {
+function CommentNode({ node, depth, canDelete, onDelete, onReply, signedIn, promptLogin, resumedReplyId }: {
   node: CommentNodeData;
   depth: number;
   canDelete: (c: Comment) => boolean;
   onDelete: (id: number) => void;
   onReply: (parentId: number, text: string) => Promise<boolean>;
   signedIn: boolean;
-  promptLogin: () => void;
+  promptLogin: LoginPrompt;
+  resumedReplyId: number | null;
 }) {
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
@@ -433,6 +479,9 @@ function CommentNode({ node, depth, canDelete, onDelete, onReply, signedIn, prom
   const [failed, setFailed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const indent = depth > 0 && depth <= MAX_INDENT_DEPTH;
+  useEffect(() => {
+    if (signedIn && node.id === resumedReplyId) setReplying(true);
+  }, [signedIn, node.id, resumedReplyId]);
 
   const send = async () => {
     if (!text.trim() || sending) return;
@@ -464,7 +513,7 @@ function CommentNode({ node, depth, canDelete, onDelete, onReply, signedIn, prom
               <button
                 type="button"
                 className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-primary"
-                onClick={() => (signedIn ? setReplying((r) => !r) : promptLogin())}
+                onClick={() => (signedIn ? setReplying((r) => !r) : promptLogin("reply", node.id))}
                 data-testid={`button-reply-${node.id}`}
               >
                 <Reply className="h-3.5 w-3.5" /> Reply
@@ -516,7 +565,7 @@ function CommentNode({ node, depth, canDelete, onDelete, onReply, signedIn, prom
         {!collapsed && node.children.length > 0 && (
           <div className="mt-2">
             {node.children.map((child) => (
-              <CommentNode key={child.id} node={child} depth={depth + 1} canDelete={canDelete} onDelete={onDelete} onReply={onReply} signedIn={signedIn} promptLogin={promptLogin} />
+            <CommentNode key={child.id} node={child} depth={depth + 1} canDelete={canDelete} onDelete={onDelete} onReply={onReply} signedIn={signedIn} promptLogin={promptLogin} resumedReplyId={resumedReplyId} />
             ))}
           </div>
         )}

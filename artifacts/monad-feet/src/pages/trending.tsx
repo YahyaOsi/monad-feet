@@ -49,7 +49,7 @@ function RankChangeIndicator({ change, delta }: { change: RankChange; delta: num
   );
   if (change === "down") return (
     <span className="flex items-center gap-0.5 text-[10px] font-bold text-rose-500">
-      <TrendingDown className="h-3 w-3" />-{delta}
+      <TrendingDown className="h-3 w-3" />Down {delta}
     </span>
   );
   return <span className="text-[10px] text-muted-foreground"><Minus className="h-3 w-3" /></span>;

@@ -4,6 +4,9 @@ export interface LeaderEntry {
   name?: string | null;
   username?: string | null;
   avatarUrl?: string | null;
+  appPoints: number;
+  contractPoints: number | null;
+  contractPointsStatus: "available" | "not_registered" | "not_included";
   totalPoints: number;
   currentStreak: number;
   subscriberCount: number;
@@ -21,7 +24,10 @@ export async function loadLeaderboard(base: string, period: LeaderboardPeriod): 
     await new Promise(resolve => setTimeout(resolve, Math.min(3, Math.max(1, Number.isFinite(seconds) ? seconds : 1)) * 1000));
     response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   }
-  if (!response.ok) throw new Error("Could not load rankings. Please try again.");
+  if (!response.ok) {
+    const error = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(error?.error ?? "Could not load rankings. Please try again.");
+  }
   const data: unknown = await response.json();
   if (!Array.isArray(data)) throw new Error("Unexpected ranking data. Please try again.");
   return (data as LeaderEntry[]).slice(0, 25);

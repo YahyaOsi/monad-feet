@@ -18,7 +18,7 @@ async function getUserByWallet(wallet: string) {
 // GET /api/users/blocked — list all users blocked by current user
 router.get("/users/blocked", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -39,7 +39,7 @@ router.get("/users/blocked", async (req, res): Promise<void> => {
 // POST /api/users/block/:userId — block a user
 router.post("/users/block/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -60,7 +60,7 @@ router.post("/users/block/:userId", async (req, res): Promise<void> => {
 // DELETE /api/users/block/:userId — unblock a user
 router.delete("/users/block/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 

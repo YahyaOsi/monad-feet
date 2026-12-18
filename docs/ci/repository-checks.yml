@@ -29,6 +29,8 @@ jobs:
           cache: pnpm
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Audit dependencies at every severity
+        run: pnpm run check:security
       - name: Check workspace types
         run: pnpm run typecheck
       - name: Run fixture-based tests without database credentials

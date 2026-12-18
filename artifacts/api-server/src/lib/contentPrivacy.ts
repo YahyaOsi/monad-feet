@@ -1,5 +1,5 @@
 import type { Request, RequestHandler } from "express";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { privacyRequirements } from "./privacyRequirements";
 import { db, mediaObjectsTable, postsTable, privatePostsTable, usersTable, subscriptionsTable, subscriptionPaymentsTable } from "@workspace/db";
 
@@ -10,15 +10,31 @@ export async function viewerId(req: Request): Promise<number | null> {
   return user?.id ?? null;
 }
 
+const paymentMatches = and(
+  sql`lower(${subscriptionsTable.txHash}) = ${subscriptionPaymentsTable.txHash}`,
+  eq(subscriptionPaymentsTable.subscriberId, subscriptionsTable.subscriberId),
+  eq(subscriptionPaymentsTable.creatorId, subscriptionsTable.creatorId));
+const activeSubscription = sql`${subscriptionsTable.expiresAt} > now() AND ${subscriptionsTable.pricePerMonth} > 0`;
+
+export async function publicSubscriberCounts(creatorIds: number[]) {
+  if (!creatorIds.length) return new Map<number, number>();
+  const rows = await db.select({ creatorId: subscriptionsTable.creatorId,
+    count: sql<number>`count(distinct ${subscriptionsTable.subscriberId})::int` })
+    .from(subscriptionsTable).innerJoin(subscriptionPaymentsTable, paymentMatches)
+    .where(and(inArray(subscriptionsTable.creatorId, creatorIds), activeSubscription))
+    .groupBy(subscriptionsTable.creatorId);
+  return new Map(rows.map(row => [row.creatorId, row.count]));
+}
+
 export async function verifiedCreatorIds(userId: number): Promise<Set<number>> {
-  const rows = await db.select({ creatorId: subscriptionsTable.creatorId }).from(subscriptionsTable)
-    .innerJoin(subscriptionPaymentsTable, and(
-      sql`lower(${subscriptionsTable.txHash}) = ${subscriptionPaymentsTable.txHash}`,
-      eq(subscriptionPaymentsTable.subscriberId, subscriptionsTable.subscriberId),
-      eq(subscriptionPaymentsTable.creatorId, subscriptionsTable.creatorId)))
-    .where(and(eq(subscriptionsTable.subscriberId, userId), gt(subscriptionsTable.expiresAt, new Date()),
-      sql`${subscriptionsTable.pricePerMonth} > 0`));
-  return new Set(rows.map(row => row.creatorId));
+  return new Set((await verifiedCreatorExpiries(userId)).keys());
+}
+
+async function verifiedCreatorExpiries(userId: number): Promise<Map<number, Date>> {
+  const rows = await db.select({ creatorId: subscriptionsTable.creatorId, expiresAt: subscriptionsTable.expiresAt }).from(subscriptionsTable)
+    .innerJoin(subscriptionPaymentsTable, paymentMatches)
+    .where(and(eq(subscriptionsTable.subscriberId, userId), activeSubscription));
+  return new Map(rows.map(row => [row.creatorId, row.expiresAt]));
 }
 
 export async function canReadCreator(userId: number | null, creatorId: number): Promise<boolean> {
@@ -53,38 +69,89 @@ export function mediaKey(value: string): string {
   return value;
 }
 
-type Evidence = { owners: Set<number>; private: boolean; public: boolean; trustedOwner?: number; binding?: string };
-let evidenceInFlight: Promise<Map<string, Evidence>> | null = null;
-export function mediaEvidence(): Promise<Map<string, Evidence>> {
-  // Coalesce simultaneous reads only. Never cache authorization across requests
-  // after the read finishes: a content binding or subscription may have changed.
-  if (!evidenceInFlight) {
-    evidenceInFlight = readMediaEvidence().finally(() => { evidenceInFlight = null; });
+type Evidence = { owners: Set<number>; private: boolean; privatePublished: boolean; public: boolean; teaser: boolean; trustedOwner?: number; binding?: string };
+const MAX_EVIDENCE_ROWS = 500;
+const MAX_EVIDENCE_CANDIDATES = 1_200;
+const evidenceInFlight = new Map<string, Promise<Map<string, Evidence>>>();
+
+function evidenceCandidates(values: string[]): string[] {
+  const candidates = new Set<string>();
+  const add = (value: string) => {
+    if (value.length > 4_096) throw new Error("Media reference exceeds the lookup limit");
+    if (candidates.size >= MAX_EVIDENCE_CANDIDATES && !candidates.has(value)) {
+      throw new Error("Too many media aliases to authorize safely");
+    }
+    candidates.add(value);
+  };
+  const privateDir = process.env.PRIVATE_OBJECT_DIR?.replace(/\/+$/, "");
+  for (const value of values) {
+    add(value);
+    const key = mediaKey(value);
+    add(key);
+    if (key.startsWith("/objects/")) {
+      add(`/api/storage${key}`);
+      if (privateDir) add(`https://storage.googleapis.com${privateDir}${key.slice("/objects".length)}`);
+    }
+    if (key.startsWith("/api/storage/public-objects/")) add(key.slice("/api".length));
+    if (key.startsWith("/storage/public-objects/")) add(`/api${key}`);
+    try {
+      const url = new URL(value);
+      add(`${url.origin}${url.pathname}`);
+      add(`${url.origin}${decodeURIComponent(url.pathname)}`);
+    } catch { /* Non-URLs are covered by their exact and normalized keys. */ }
   }
-  return evidenceInFlight;
+  return [...candidates];
 }
-async function readMediaEvidence(): Promise<Map<string, Evidence>> {
+
+export function mediaEvidence(values: string[]): Promise<Map<string, Evidence>> {
+  if (!values.length) return Promise.resolve(new Map());
+  const candidates = evidenceCandidates(values);
+  const key = JSON.stringify([...candidates].sort());
+  const current = evidenceInFlight.get(key);
+  if (current) return current;
+  const pending = readMediaEvidence(candidates).finally(() => {
+    if (evidenceInFlight.get(key) === pending) evidenceInFlight.delete(key);
+  });
+  evidenceInFlight.set(key, pending);
+  return pending;
+}
+
+async function readMediaEvidence(candidates: string[]): Promise<Map<string, Evidence>> {
   const map = new Map<string, Evidence>();
-  function add(url: string | null, owner: number, privateRef: boolean, publicRef: boolean) {
+  function add(url: string | null, owner: number, privateRef: boolean, publicRef: boolean, privatePublished = false, teaser = false) {
     if (!url) return;
     const key = mediaKey(url);
-    const entry = map.get(key) ?? { owners: new Set<number>(), private: false, public: false };
+    const entry = map.get(key) ?? { owners: new Set<number>(), private: false, privatePublished: false, public: false, teaser: false };
     entry.owners.add(owner);
     entry.private ||= privateRef;
     entry.public ||= publicRef;
+    entry.privatePublished ||= privatePublished;
+    entry.teaser ||= teaser;
     map.set(key, entry);
   }
   const [posts, privatePosts, profiles, objects] = await Promise.all([
-    db.select({ url: postsTable.imageUrl, owner: postsTable.authorId, paid: postsTable.isPaid }).from(postsTable),
-    db.select({ url: privatePostsTable.imageUrl, owner: privatePostsTable.creatorId }).from(privatePostsTable),
-    db.select({ url: usersTable.avatarUrl, owner: usersTable.id }).from(usersTable),
-    db.select().from(mediaObjectsTable),
+    db.select({ url: postsTable.imageUrl, teaserUrl: postsTable.teaserImageUrl,
+      owner: postsTable.authorId, paid: postsTable.isPaid, confirmed: postsTable.chainVerifiedAt })
+      .from(postsTable).where(or(inArray(postsTable.imageUrl, candidates), inArray(postsTable.teaserImageUrl, candidates)))
+      .limit(MAX_EVIDENCE_ROWS + 1),
+    db.select({ url: privatePostsTable.imageUrl, owner: privatePostsTable.creatorId }).from(privatePostsTable)
+      .where(inArray(privatePostsTable.imageUrl, candidates)).limit(MAX_EVIDENCE_ROWS + 1),
+    db.select({ url: usersTable.avatarUrl, owner: usersTable.id }).from(usersTable)
+      .where(inArray(usersTable.avatarUrl, candidates)).limit(MAX_EVIDENCE_ROWS + 1),
+    db.select().from(mediaObjectsTable).where(inArray(mediaObjectsTable.objectPath, candidates))
+      .limit(MAX_EVIDENCE_ROWS + 1),
   ]);
-  for (const p of posts) add(p.url, p.owner, p.paid, !p.paid);
-  for (const p of privatePosts) add(p.url, p.owner, true, false);
+  if ([posts, privatePosts, profiles, objects].some(rows => rows.length > MAX_EVIDENCE_ROWS)) {
+    throw new Error("Media authorization evidence exceeds the lookup limit");
+  }
+  for (const p of posts) {
+    add(p.url, p.owner, p.paid, !p.paid && !!p.confirmed, p.paid && !!p.confirmed);
+    if (p.paid && p.confirmed) add(p.teaserUrl, p.owner, false, false, false, true);
+  }
+  for (const p of privatePosts) add(p.url, p.owner, true, false, true);
   for (const p of profiles) add(p.url, p.owner, false, true);
   for (const o of objects) {
-    add(o.objectPath, o.ownerId, o.visibility === "private", o.visibility === "public");
+    add(o.objectPath, o.ownerId, o.visibility === "private", false);
     const e = map.get(mediaKey(o.objectPath))!;
     e.trustedOwner = o.ownerId;
     e.binding = o.visibility;
@@ -96,38 +163,46 @@ export function mayReadMedia(e: Evidence | undefined, viewer: number | null, sub
   if (!e || e.owners.size !== 1) return false;
   const owner = [...e.owners][0];
   if (viewer === owner) return true;
-  if (e.private) return subscribed.has(owner);
+  if (e.private) return e.privatePublished && subscribed.has(owner);
   // Unbound uploads are never downloadable by other users.
-  return e.binding !== "unbound" && e.public;
+  return e.binding === "teaser" ? e.teaser : e.binding !== "unbound" && e.public;
 }
 
 // A single conditional UPDATE arbitrates concurrent conflicting bindings.
 // Provenance cannot be claimed from user metadata or a legacy URL.
-export async function assertImageBinding(url: string, ownerId: number, visibility: "public" | "private"): Promise<string | null> {
+type ImageVisibility = "public" | "private" | "teaser";
+
+export async function assertImageBinding(url: string, ownerId: number, visibility: ImageVisibility): Promise<string | null> {
   const path = canonicalObjectPath(url);
   if (!path) {
     // Public remote images remain supported, but cannot alias private references.
     const key = mediaKey(url);
     if (visibility === "public" && /^https:\/\//.test(url) && !url.includes("storage.googleapis.com") &&
         !key.startsWith("/objects/") && !key.startsWith("/api/storage/") &&
-        !(await mediaEvidence()).get(key)?.private) return null;
+        !(await mediaEvidence([url])).get(key)?.private) return null;
     throw new Error("Use a newly uploaded managed image for this content");
   }
-  const evidence = (await mediaEvidence()).get(path);
+  const evidence = (await mediaEvidence([url])).get(path);
   if (!evidence || evidence.owners.size !== 1 || evidence.trustedOwner !== ownerId ||
-      (visibility === "public" ? evidence.private : evidence.public)) {
+      (evidence.binding !== "unbound" && evidence.binding !== visibility) ||
+      (visibility === "private" ? evidence.public || evidence.teaser :
+        evidence.private || (visibility === "teaser" ? evidence.public : evidence.teaser))) {
     throw new Error("Image ownership or visibility conflicts with this use");
   }
   return path;
 }
 
-export async function bindNewImage(url: string, ownerId: number, visibility: "public" | "private"): Promise<void> {
-  const path = await assertImageBinding(url, ownerId, visibility);
+export async function bindApprovedImage(path: string | null, ownerId: number, visibility: ImageVisibility,
+  executor: Pick<typeof db, "update">): Promise<void> {
   if (!path) return;
-  const rows = await db.update(mediaObjectsTable).set({ visibility })
+  const rows = await executor.update(mediaObjectsTable).set({ visibility })
     .where(and(eq(mediaObjectsTable.objectPath, path), eq(mediaObjectsTable.ownerId, ownerId),
       sql`${mediaObjectsTable.visibility} in ('unbound', ${visibility})`)).returning();
   if (!rows.length) throw new Error("Image binding conflict");
+}
+
+export async function bindNewImage(url: string, ownerId: number, visibility: ImageVisibility): Promise<void> {
+  await bindApprovedImage(await assertImageBinding(url, ownerId, visibility), ownerId, visibility, db);
 }
 
 export async function preservePrivateBinding(url: string, ownerId: number): Promise<void> {
@@ -148,11 +223,16 @@ export const privateResponses: RequestHandler = (req, res, next) => {
     const required = privacyRequirements(body);
     // Health, counts, mutation acknowledgements and errors contain no fields
     // this sanitizer can transform. Keep their no-store policy without scans.
-    if (!required.needed) return send(body);
+      if (required.overflow) {
+        res.status(503);
+        return send({ error: "Content authorization lookup limit exceeded" });
+      }
+      if (!required.needed) return send(body);
     void (async () => {
       const viewer = await viewerId(req);
-      const subscribed = viewer === null ? new Set<number>() : await verifiedCreatorIds(viewer);
-      const evidence = required.media ? await mediaEvidence() : new Map<string, Evidence>();
+      const expires = viewer === null ? new Map<number, Date>() : await verifiedCreatorExpiries(viewer);
+      const subscribed = new Set(expires.keys());
+        const evidence = required.media ? await mediaEvidence(required.mediaUrls) : new Map<string, Evidence>();
       const posts = required.postIds.length ? await db.select({ id: postsTable.id, author: postsTable.authorId, isPaid: postsTable.isPaid, confirmed: postsTable.chainVerifiedAt })
         .from(postsTable).where(inArray(postsTable.id, required.postIds)) : [];
       const unpublished = new Map(posts.filter(p => !p.confirmed).map(p => [p.id, p.author]));
@@ -172,9 +252,11 @@ export const privateResponses: RequestHandler = (req, res, next) => {
         if (owner !== undefined) {
           row.isPaid = true;
           row.isSubscribedToAuthor = allowed(owner);
+          if (viewer !== owner && expires.has(owner)) row.accessExpiresAt = expires.get(owner);
+          else delete row.accessExpiresAt;
         }
         if (owner !== undefined && !allowed(owner)) {
-          row.content = ""; row.imageUrl = null; row.isSubscribedToAuthor = false;
+          row.content = ""; row.imageUrl = null; row.onChainTxHash = null; row.likedByMe = false; row.isSubscribedToAuthor = false;
         }
         if (row.resourceType === "post" && typeof row.resourceId === "number") {
           const author = paidAuthors.get(row.resourceId);
@@ -188,7 +270,9 @@ export const privateResponses: RequestHandler = (req, res, next) => {
             const imageKey = mediaKey(val);
             const path = canonicalObjectPath(imageKey);
             const e = evidence.get(imageKey);
-            if ((path || e?.private) && !mayReadMedia(e, viewer, subscribed)) row[key] = null;
+            if (key === "teaserImageUrl") {
+              if (!path || !e?.teaser || e.private || e.binding !== "teaser" || !mayReadMedia(e, null, new Set())) row[key] = null;
+            } else if ((path || e?.private) && !mayReadMedia(e, viewer, subscribed)) row[key] = null;
           } else { const cleaned = clean(val); row[key] = cleaned === hidden ? null : cleaned; }
         }
         return row;

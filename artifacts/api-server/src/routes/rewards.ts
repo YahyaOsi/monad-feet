@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import { and, eq, sql } from "drizzle-orm";
 import { db, usersTable, streaksTable, rewardClaimsTable } from "@workspace/db";
 import { claimable, xTaskReward, utcDay } from "../reward-rules";
+import { recordPointAward } from "../lib/pointAwards";
+import { getActiveTeamBoost, calculateAccountWideBoost, recordTeamBoostRewardEvent } from "../lib/teamBoosts";
 
 const router: IRouter = Router();
 const lifetimeTasks = ["follow", "like", "comment", "notifications"] as const;
@@ -43,13 +45,43 @@ router.post("/rewards/x/:task", async (req, res): Promise<void> => {
       .where(and(eq(rewardClaimsTable.userId, user.id), eq(rewardClaimsTable.task, task), eq(rewardClaimsTable.dayKey, dayKey)));
     if (!claimable(existing ? dayKey : null, dayKey)) return { claimed: false, points: 0, invites: 0, utcDay: utcDay(now) };
     const reward = xTaskReward(task);
-    await tx.insert(rewardClaimsTable).values({ userId: user.id, task, dayKey, ...reward });
-    await tx.insert(streaksTable).values({ userId: user.id, totalPoints: reward.points })
+    const teamBoost = await getActiveTeamBoost(tx, user.id, now);
+    const breakdown = calculateAccountWideBoost(reward.points, teamBoost, now);
+    await tx.insert(rewardClaimsTable).values({ userId: user.id, task, dayKey, points: breakdown.totalPoints, invites: reward.invites });
+    await recordPointAward(tx, {
+      userId: user.id, source: "x-task", sourceRef: `${task}:${dayKey}`,
+      points: breakdown.basePoints, awardedAt: now,
+    });
+    if (breakdown.bonusPoints > 0 && teamBoost) {
+      await recordPointAward(tx, {
+        userId: user.id, source: "x-task-team-boost", sourceRef: `${task}:${dayKey}`,
+        points: breakdown.bonusPoints, awardedAt: now,
+      });
+      await recordTeamBoostRewardEvent(tx, {
+        userId: user.id,
+        campaignKey: teamBoost.campaignKey,
+        source: "x-task",
+        sourceRef: `${task}:${dayKey}`,
+        basePoints: breakdown.basePoints,
+        bonusPoints: breakdown.bonusPoints,
+        totalPoints: breakdown.totalPoints,
+        metadata: { task },
+      });
+    }
+    await tx.insert(streaksTable).values({ userId: user.id, totalPoints: breakdown.totalPoints })
       .onConflictDoUpdate({
         target: streaksTable.userId,
-        set: { totalPoints: sql`${streaksTable.totalPoints} + ${reward.points}` },
+        set: { totalPoints: sql`${streaksTable.totalPoints} + ${breakdown.totalPoints}` },
       });
-    return { claimed: true, ...reward, utcDay: utcDay(now) };
+    return {
+      claimed: true,
+      points: breakdown.totalPoints,
+      basePoints: breakdown.basePoints,
+      bonusPoints: breakdown.bonusPoints,
+      teamBoosted: breakdown.boosted,
+      invites: reward.invites,
+      utcDay: utcDay(now),
+    };
   });
   res.json(result);
 });

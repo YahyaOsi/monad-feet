@@ -5,6 +5,11 @@ real accounts, an isolated database, a wallet, or independent review.
 
 ## Local verification record
 
+See the [November 18 security scan](SECURITY-SCAN-2026-11-18.md) for current
+dependency and privacy findings and the separate queued Security Center scan.
+Its remediation notes replace historical vulnerability counts, not the
+verification boundaries below.
+
 Checked on October 24, 2026 in the existing development workspace:
 
 | Check | Result |

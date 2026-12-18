@@ -6,6 +6,8 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "create-team-invites": "tsx ./src/create-team-invites.ts",
+    "schedule-daily-drop": "tsx ./src/schedule-daily-drop.ts",
+    "review-mint-allowlist": "tsx ./src/review-mint-allowlist.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -14,6 +16,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "solc": "0.8.38",
     "tsx": "catalog:"
   }
 }

@@ -52,9 +52,9 @@ function buildDigestTweet(stats: DigestStats): string {
   if (stats.postsThisWeek > 0) highlights.push({ score: stats.postsThisWeek * 2, text: `shared ${stats.postsThisWeek} post${stats.postsThisWeek === 1 ? "" : "s"}` });
   const top = highlights.sort((a, b) => b.score - a.score).slice(0, 3).map((h) => h.text);
   const body = top.length
-    ? `My week on @MonadFeet: I ${top.length > 1 ? `${top.slice(0, -1).join(", ")} and ${top[top.length - 1]}` : top[0]}. Now sitting at ${stats.totalPoints.toLocaleString()} points.`
-    : `Building my streak on @MonadFeet. Now sitting at ${stats.totalPoints.toLocaleString()} points.`;
-  const invitation = " What will you post first? Join us on @MonadFeet";
+    ? `My week on MoFeet: I ${top.length > 1 ? `${top.slice(0, -1).join(", ")} and ${top[top.length - 1]}` : top[0]}. Now sitting at ${stats.totalPoints.toLocaleString()} points.`
+    : `Building my streak on MoFeet. Now sitting at ${stats.totalPoints.toLocaleString()} points.`;
+  const invitation = " What will you post first? Join us on @mofeetapp";
   return `${body}${invitation}${PUBLIC_APP_URL ? ` ${PUBLIC_APP_URL}` : ""}`;
 }
 
@@ -116,7 +116,7 @@ function DigestCard({ stats, createdAt }: { stats: DigestStats; createdAt: strin
           <BarChart3 className="h-4 w-4 text-primary" />
         </div>
         <div>
-          <p className="text-sm font-semibold">Your week on Monad Feet</p>
+          <p className="text-sm font-semibold">Your week on MoFeet</p>
           <p className="text-xs text-muted-foreground">
             {formatDistanceToNow(new Date(createdAt), { addSuffix: true })}
           </p>
@@ -343,6 +343,9 @@ function NotifList({
     <div className="space-y-2">
       {notifs.map((n) => {
         const digest = parseDigest(n.body);
+        const body = n.type === "system" && n.resourceType === "invite"
+          ? n.body?.replace(/^Reward for (\d+)-day check-in streak\./, "Reward for checking in $1 days in a row.")
+          : n.body;
         const postHref = n.resourceType === "post" && n.resourceId != null && String(n.resourceId) !== "" ? `/post/${n.resourceId}` : null;
         const profileHref = n.actorId != null ? `/profile/${n.actorId}` : null;
         const open = () => {
@@ -396,7 +399,7 @@ function NotifList({
                       {n.actorName}{n.actorUsername ? ` @${n.actorUsername}` : ""}
                     </Link>
                   )}
-                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{n.body}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed whitespace-pre-line">{body}</p>
                   <p className="text-xs text-muted-foreground/60 mt-1">
                     {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
                     {postHref && <span className="ml-2 text-primary">View post</span>}

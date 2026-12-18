@@ -1,6 +1,7 @@
 import { Storage, File } from "@google-cloud/storage";
 import { Readable } from "stream";
 import { randomUUID } from "crypto";
+import { imageHeaderMatches, isManagedImage, MAX_IMAGE_BYTES } from "./imageUploadPolicy";
 import {
   ObjectAclPolicy,
   ObjectPermission,
@@ -35,6 +36,11 @@ export class ObjectNotFoundError extends Error {
     Object.setPrototypeOf(this, ObjectNotFoundError.prototype);
   }
 }
+
+export class UnsupportedStoredImageError extends Error {}
+export class UploadTooLargeError extends Error {}
+export class UploadSizeMismatchError extends Error {}
+export class InvalidImageContentError extends Error {}
 
 export class ObjectStorageService {
   constructor() {}
@@ -86,14 +92,24 @@ export class ObjectStorageService {
     return null;
   }
 
-  async downloadObject(file: File): Promise<Response> {
+  async downloadObject(file: File, options?: { managedImageOnly: boolean }): Promise<Response> {
     const [metadata] = await file.getMetadata();
+    const contentType = metadata.contentType || "application/octet-stream";
+    const generation = Number(metadata.generation);
+    if (options?.managedImageOnly &&
+        (!isManagedImage(contentType, Number(metadata.size)) || !Number.isSafeInteger(generation) || generation <= 0 ||
+          (metadata.contentEncoding && metadata.contentEncoding !== "identity"))) {
+      throw new UnsupportedStoredImageError("Unsupported stored image");
+    }
 
-    const nodeStream = file.createReadStream();
+    // Read the inspected object version, not bytes overwritten after validation.
+    const nodeStream = options?.managedImageOnly
+      ? file.bucket.file(file.name, { generation }).createReadStream({ decompress: false })
+      : file.createReadStream();
     const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
     const headers: Record<string, string> = {
-      "Content-Type": (metadata.contentType as string) || "application/octet-stream",
+      "Content-Type": contentType,
       "Cache-Control": "private, no-store",
       "Vary": "Cookie",
     };
@@ -104,29 +120,46 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(): Promise<string> {
-    const privateObjectDir = this.getPrivateObjectDir();
-    if (!privateObjectDir) {
-      throw new Error(
-        "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
-          "tool and set PRIVATE_OBJECT_DIR env var."
-      );
+  async uploadManagedImage(source: Readable, contentType: string, expectedSize?: number)
+    : Promise<{ objectPath: string; size: number }> {
+    if (!isManagedImage(contentType, 1)) throw new InvalidImageContentError("Unsupported image type");
+    if (expectedSize !== undefined && (!Number.isSafeInteger(expectedSize) || expectedSize < 1)) {
+      throw new UploadSizeMismatchError("Invalid declared upload size");
     }
-
-    const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
-
-    const { bucketName, objectName } = parseObjectPath(fullPath);
-
-    return signObjectURL({
-      bucketName,
-      objectName,
-      method: "PUT",
-      ttlSec: 900,
-    });
+    if (expectedSize !== undefined && expectedSize > MAX_IMAGE_BYTES) {
+      throw new UploadTooLargeError("Image exceeds the permitted upload size");
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const timeout = setTimeout(() => source.destroy(new Error("Image upload timed out")), 30_000);
+    try {
+      for await (const chunk of source.iterator({ destroyOnReturn: false })) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += bytes.length;
+        if (total > MAX_IMAGE_BYTES || (expectedSize !== undefined && total > expectedSize)) {
+          throw new UploadTooLargeError("Image exceeds the permitted upload size");
+        }
+        chunks.push(bytes);
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!total || (expectedSize !== undefined && total !== expectedSize)) {
+      throw new UploadSizeMismatchError("Upload length does not match Content-Length");
+    }
+    const body = Buffer.concat(chunks, total);
+    chunks.length = 0;
+    if (!imageHeaderMatches(contentType, body)) {
+      throw new InvalidImageContentError("Image bytes do not match the declared type");
+    }
+    // Storage never receives bytes until the complete upload passes validation.
+    const objectPath = `/objects/uploads/${randomUUID()}`;
+    const file = this.objectEntityFile(objectPath);
+    await file.save(body, { resumable: false, metadata: { contentType }, preconditionOpts: { ifGenerationMatch: 0 } });
+    return { objectPath, size: total };
   }
 
-  async getObjectEntityFile(objectPath: string): Promise<File> {
+  private objectEntityFile(objectPath: string): File {
     if (!objectPath.startsWith("/objects/")) {
       throw new ObjectNotFoundError();
     }
@@ -143,13 +176,20 @@ export class ObjectStorageService {
     }
     const objectEntityPath = `${entityDir}${entityId}`;
     const { bucketName, objectName } = parseObjectPath(objectEntityPath);
-    const bucket = objectStorageClient.bucket(bucketName);
-    const objectFile = bucket.file(objectName);
+    return objectStorageClient.bucket(bucketName).file(objectName);
+  }
+
+  async getObjectEntityFile(objectPath: string): Promise<File> {
+    const objectFile = this.objectEntityFile(objectPath);
     const [exists] = await objectFile.exists();
     if (!exists) {
       throw new ObjectNotFoundError();
     }
     return objectFile;
+  }
+
+  async deleteObjectEntity(objectPath: string): Promise<void> {
+    await this.objectEntityFile(objectPath).delete({ ignoreNotFound: true });
   }
 
   normalizeObjectEntityPath(rawPath: string): string {
@@ -225,44 +265,3 @@ function parseObjectPath(path: string): {
   };
 }
 
-async function signObjectURL({
-  bucketName,
-  objectName,
-  method,
-  ttlSec,
-}: {
-  bucketName: string;
-  objectName: string;
-  method: "GET" | "PUT" | "DELETE" | "HEAD";
-  ttlSec: number;
-}): Promise<string> {
-  const request = {
-    bucket_name: bucketName,
-    object_name: objectName,
-    method,
-    expires_at: new Date(Date.now() + ttlSec * 1000).toISOString(),
-  };
-  const response = await fetch(
-    `${REPLIT_SIDECAR_ENDPOINT}/object-storage/signed-object-url`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(30_000),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to sign object URL, errorcode: ${response.status}, ` +
-        `make sure you're running on Replit`
-    );
-  }
-
-  const data: unknown = await response.json();
-  if (!data || typeof data !== "object" || !("signed_url" in data) || typeof data.signed_url !== "string") {
-    throw new Error("Object storage signing response did not contain a signed URL");
-  }
-  return data.signed_url;
-}

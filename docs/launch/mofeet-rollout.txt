@@ -1,0 +1,34 @@
+MoFeet creator growth kit review checklist
+
+Status
+
+Prepared November 25, 2026 for owner review. Nothing has been posted, sent, scheduled, or submitted. No app, access rule, wallet, or invite setting has been changed.
+
+Before using any draft
+
+1. Approve the creator announcement, all nine X follow ups, the article, the Discord and Telegram drafts, and the creator contact template.
+2. Check current public pages and access requirements. Public browsing is open; membership still needs an unused invite or verified CHOG Genesis ownership and completed registration. Registration needs MON for gas.
+3. Replace only approved placeholders. Add an article URL only after an owner approved article has been published.
+4. Check every image at phone size. Preserve example labels and identify owner supplied screenshots as supplied evidence rather than independently tested journeys.
+5. Share a Discord intro only in a channel where project introductions are allowed. Ask a moderator if the channel rules are not clear. Do not copy the same post into multiple channels.
+6. Contact creators only after an opt in, a request for information, or a warm introduction. Personalize the message. Do not mass DM or pursue someone who does not respond.
+7. Ask Monad about the App Hub process through the official team contact form only if the owner wants to. The App Hub page showed no public listing application during this review. A process inquiry does not mean an application or approval.
+8. Treat MonadVision as a different listing process. Do not submit the planned MoFeet NFT or a token as live.
+9. Confirm the current DeltaV profile before preparing an update. The old MoFeet startup URL returned “Startup not found.” Use consistent metric definitions and leave missing data blank.
+10. Obtain the owner's explicit approval for each external post, message, form, or schedule. DeltaV updates must be approved and limited to at most one per week.
+
+Campaign order
+
+The 30 day plan uses relative days after owner approval. It is a review calendar, not an external schedule. The main post and nine follow ups are in mofeet-posts.json. Each post includes a paired asset and a note identifying whether that asset is artwork or a live public capture.
+
+Read the complete outreach sequence, official destinations, metric guidance, and calendar in mofeet-growth-kit.md.
+
+Evidence boundaries
+
+Do not use follower counts, registration totals, active users, creator earnings, revenue, testimonials, Monad endorsements, or listing status unless the owner supplies an approved and verifiable source.
+
+Do not describe points as tokens or fixed value. Do not promise income, access, token conversion, NFT ownership, mint availability, an App Hub listing, or a DeltaV profile.
+
+Never share wallet addresses, private content, payment receipts, unpublished mint choices, session data, or private member screenshots.
+
+All final public copy, links, visuals, and timing remain for owner review. No action in this kit has been performed externally.

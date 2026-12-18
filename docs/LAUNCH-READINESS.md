@@ -2,13 +2,44 @@
 
 Status: **creator-approved invite-only beta with payments active**. This is not an audited or fully verified paid production release.
 
+## November 20 release closeout
+
+The accepted points, leaderboard, sharing and loading update batch is complete.
+Frontend types and the final production build/prerender passed; preview services
+are running. The main entry is 1,147,014 bytes versus the retained 1,482,347-byte
+baseline, approximately 23% smaller. This is not total initial traffic or a
+promise about rendering speed. See `LOADING-PERFORMANCE.md` and
+`LEADERBOARD-PERFORMANCE.md` for measurements and their limits.
+
+Technical recommendation: the completed update batch is suitable for an
+owner-initiated republish within the existing approved invite-only beta scope.
+This is not clearance for a new paid-production launch, a contract cutover,
+wallet-library licensing, a data migration, or every remaining draft suggestion.
+Those independent prerequisites are not silently waived or marked complete.
+
+The owner chose to check real X rendering after republishing and explicitly
+requested completion without further Safari verification. Chromium fixture
+sharing checks passed; Safari and physical iOS/Android behavior remain
+unverified, not passed. No further browser-testing round was launched.
+
+Deployment metadata currently reports an existing public deployment with a
+successful build. That is the published build, not proof that these workspace
+changes are already live. No publishing, real transactions, production data
+changes, resets or contract deployments were performed during this closeout.
+
+The downloadable release report inventories all 40 remaining draft suggestions,
+their exact prerequisites and the completed release work. Draft selection is
+still an owner decision; these suggestions are neither completed nor assumed
+deferred. Further production validation remains in the existing post-publish
+tasks.
+
 ## Approved beta release
 
 The creator explicitly chose to publish an invite-only beta with game and subscription payments active, accepting the documented testing gaps. No payment pause was applied; authentication, receipt verification, quotes, replay protection, and private-media authorization remain enforced.
 
 On production startup, a database with no users AND no invitations receives one cryptographically random team invitation. Startup is serialized across instances using a transaction advisory lock. No existing records are deleted or changed, and the invitation is never logged or returned publicly. Retrieve it privately from the production `invite_codes` table through the database pane, then share it only with the first tester. Existing databases never receive replacement codes automatically.
 
-Publish with the current schema (including registration evidence, media provenance, payment quotes and ledgers). Prefer a fresh production database without development fixtures. NFT admission and token conversion are not implemented/configured and must not be represented as active; the planned NFT date does not enable admission.
+Publish with the current schema (including registration evidence, media provenance, payment quotes and ledgers). For a genuinely new installation, keep development fixtures out of production; do not reset or replace an existing production database or erase retained history. NFT admission and token conversion are not implemented/configured and must not be represented as active; the planned NFT date does not enable admission.
 
 ## Latest final check
 
@@ -112,7 +143,7 @@ On 2026-09-30 the creator confirmed these are test accounts. Their missing recei
 
 The new `scripts/reconcile-registrations.cjs` defaults to dry-run and requires an explicit development-only apply option. Its twelve tests passed. Recovery requires original public registration transaction hashes and matching wallet, username, registry, event, state, and invitation evidence; missing evidence must not be manufactured.
 
-The deployment service reports this app has not been published, and the production-database check reports no production database exists yet. Production schema/data and end-to-end delivery therefore cannot be verified before a first publication. Review the supported publishing database/schema settings; do not assume development users are automatically copied or verified.
+Historical first-publication checks did not establish a production database. They are not the current deployment status: the November 20 closeout confirmed an existing public deployment with a successful build. Deployment metadata alone does not prove database contents or production receipt verification. Preserve existing production history and use authorized read-only checks for any production data claims.
 
 - Contract subscriptions accept any positive value; the app's exact-price receipt verification must remain mandatory for paid access.
 - Existing chain registration, post, and subscription history has not been migrated.

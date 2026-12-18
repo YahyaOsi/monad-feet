@@ -16,8 +16,10 @@ export const socialAbi = parseAbi([
   "event PostLiked(address indexed liker, uint256 indexed postId, uint256 timestamp)",
 ]);
 
-export function postCommitment(id: number, wallet: string, content: string, imageUrl: string, isPaid: boolean) {
-  return `mf:${id}:${keccak256(toHex(JSON.stringify({ wallet: wallet.toLowerCase(), content, imageUrl, isPaid })))}`;
+export function postCommitment(id: number, wallet: string, content: string, imageUrl: string, isPaid: boolean,
+  teaser?: { text: string | null; imageUrl: string | null }) {
+  return `mf:${id}:${keccak256(toHex(JSON.stringify({ wallet: wallet.toLowerCase(), content, imageUrl, isPaid,
+    ...(teaser ? { teaser } : {}) })))}`;
 }
 
 let deploymentUntil = 0;

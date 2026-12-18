@@ -1,0 +1,72 @@
+{
+  "main": {
+    "text": "Creators need more than a feed.\n\nMoFeet is a Monad creator app for public previews, monthly MON subscriptions and exclusive photo posts.\n\nBrowse without a wallet: https://mofeet.app/feed\n\nMembership needs an unused invite or verified CHOG access. Registration needs MON for gas.",
+    "asset": "mofeet-launch-post.png",
+    "assetNote": "Current creator focused campaign artwork. The article link is optional and should be added only after publication."
+  },
+  "followUps": [
+    {
+      "day": 1,
+      "feature": "Browse first",
+      "text": "Curious about MoFeet? Start with the public side.\n\nBrowse public creator profiles and posts without connecting a wallet. Exclusive posts stay for active subscribers.\n\nhttps://mofeet.app/feed",
+      "asset": "mofeet-public-preview.png",
+      "assetNote": "Branded public preview artwork. It is not a screenshot."
+    },
+    {
+      "day": 4,
+      "feature": "Create from day one",
+      "text": "Create from day one on MoFeet.\n\nEvery registered member can set a monthly MON price and publish public or exclusive photos. No follower count milestone is required. Income depends on subscribers and is not guaranteed.\n\nhttps://mofeet.app/creators",
+      "asset": "mofeet-creator-subscriptions.png",
+      "assetNote": "Branded artwork about live subscriptions. It does not imply guaranteed earnings."
+    },
+    {
+      "day": 7,
+      "feature": "Membership, clearly",
+      "text": "Public browsing is open. Membership is not.\n\nNew members need an unused invite or verified CHOG Genesis ownership, then wallet registration. Registration needs MON for gas.\n\nhttps://mofeet.app/docs",
+      "asset": "01-public-home-desktop.png",
+      "assetNote": "Live public landing page captured without signing in. The sample creator panel is labeled as an example by the app."
+    },
+    {
+      "day": 10,
+      "feature": "Share a preview",
+      "text": "Share the public side of your work.\n\nMoFeet public links show public profiles and posts. A link does not unlock exclusive posts or private messages.\n\nhttps://mofeet.app/feed",
+      "asset": "mofeet-sharing-explainer.png",
+      "assetNote": "Branded explanatory artwork. It is not a screenshot of a member account."
+    },
+    {
+      "day": 13,
+      "feature": "Points are not tokens",
+      "text": "MoFeet points track participation. They are not MON, have no fixed cash value and do not have a guaranteed token exchange rate.\n\nSee how points and rankings work: https://mofeet.app/docs",
+      "asset": "mofeet-points-explainer.png",
+      "assetNote": "Branded artwork. It explains point categories without showing user rankings."
+    },
+    {
+      "day": 17,
+      "feature": "Set your own offer",
+      "text": "Already a MoFeet member?\n\nSet a monthly MON subscription price that fits what you offer. Subscribers get access for 30 days. Your income depends on actual subscribers.\n\nhttps://mofeet.app/creators",
+      "asset": "02-creators-desktop.png",
+      "assetNote": "Live creator information page captured without signing in."
+    },
+    {
+      "day": 21,
+      "feature": "Creator feedback",
+      "text": "We are looking for thoughtful feedback from creators on Monad.\n\nWhat would make you comfortable sharing a public preview and an exclusive post? Reply with a public link if you want us to see your work. Please do not send wallet addresses or private content.",
+      "asset": "mofeet-creator-community.png",
+      "assetNote": "Branded community artwork. No creator quote or endorsement is implied."
+    },
+    {
+      "day": 25,
+      "feature": "Before you join",
+      "text": "Before joining MoFeet, check the access and gas requirements.\n\nPublic browsing and wallet sign in are free. Registration and other on chain actions require MON for gas.\n\nhttps://mofeet.app/docs",
+      "asset": "07-public-home-mobile.png",
+      "assetNote": "Live public page captured at a mobile viewport. It does not show a wallet connection."
+    },
+    {
+      "day": 29,
+      "feature": "An open question",
+      "text": "What would you want to share on a creator platform built on Monad?\n\nWe are building MoFeet around public previews, exclusive photo posts and monthly MON subscriptions. Tell us what is missing: https://mofeet.app/creators",
+      "asset": "mofeet-creator-community.png",
+      "assetNote": "Branded community artwork. This is a feedback prompt, not a claim of existing audience demand."
+    }
+  ]
+}

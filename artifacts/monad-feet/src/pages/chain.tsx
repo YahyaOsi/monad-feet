@@ -64,7 +64,7 @@ function StatBox({ label, chain, db, icon, loading }: {
       <div className="flex items-end gap-3">
         <div>
           <div className="text-2xl font-bold">
-            {loading ? <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" /> : (chain ?? "-")}
+            {loading ? <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" /> : (chain ?? "Unavailable")}
           </div>
           <div className="text-xs text-violet-600 font-medium">Onchain</div>
         </div>
@@ -248,8 +248,8 @@ export default function ChainPage() {
         </div>
         <p className="text-xs text-muted-foreground">
           App count: verified public and exclusive publications saved here. Registry lifetime anchors: {summary.totalOnChainPosts ?? "temporarily unavailable"}.
-          Unconfirmed historical app-post records: {summary.totalPendingHistoricalPosts ?? 0}, excluded from the published count.
-          An on-chain transaction awaiting app recovery can also make the totals differ.
+          Unconfirmed historical post records in the app: {summary.totalPendingHistoricalPosts ?? 0}, excluded from the published count.
+          A Monad transaction awaiting recovery in the app can also make the totals differ.
         </p>
       </section>}
 
@@ -337,7 +337,7 @@ export default function ChainPage() {
         <CardContent>
           <div className="space-y-2">
             {[
-              { fn: "registerUser(username, inviteCode)", trigger: "Join Monad Feet", gas: "~80k" },
+              { fn: "registerUser(username, inviteCode)", trigger: "Join MoFeet", gas: "~80k" },
               { fn: "createPost(postId, contentUri)", trigger: "Post to feed", gas: "~60k" },
               { fn: "likePost(postId)", trigger: "Like a post", gas: "~45k" },
               { fn: "subscribe(creator) payable", trigger: "Subscribe to creator", gas: "~50k" },

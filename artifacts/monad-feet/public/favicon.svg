@@ -1,3 +1,8 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="180" height="180" rx="36" fill="#FF3C00"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <rect width="180" height="180" rx="42" fill="#7434df"/>
+  <g fill="#fff6e8" transform="translate(25 21) rotate(-16 50 65)">
+    <ellipse cx="48" cy="94" rx="24" ry="39"/>
+    <circle cx="23" cy="32" r="13"/><circle cx="49" cy="22" r="12"/>
+    <circle cx="72" cy="33" r="10"/><circle cx="87" cy="53" r="8"/>
+  </g>
 </svg>

@@ -1,4 +1,5 @@
-import { pgTable, serial, timestamp, integer, numeric, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, foreignKey, pgTable, serial, timestamp, integer, numeric, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -25,8 +26,8 @@ export const subscriptionPaymentsTable = pgTable("subscription_payments", {
 
 export const subscriptionQuotesTable = pgTable("subscription_quotes", {
   id: text("id").primaryKey(),
-  subscriberId: integer("subscriber_id").notNull().references(() => usersTable.id),
-  creatorId: integer("creator_id").notNull().references(() => usersTable.id),
+  subscriberId: integer("subscriber_id").notNull(),
+  creatorId: integer("creator_id").notNull(),
   subscriberWallet: text("subscriber_wallet").notNull(),
   creatorWallet: text("creator_wallet").notNull(),
   price: numeric("price", { precision: 18, scale: 8 }).notNull(),
@@ -34,8 +35,14 @@ export const subscriptionQuotesTable = pgTable("subscription_quotes", {
   contract: text("contract").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  consumedHash: text("consumed_hash").unique(),
-});
+  consumedHash: text("consumed_hash").unique("subscription_quotes_consumed_hash_key"),
+}, (table) => [
+  foreignKey({ name: "subscription_quotes_subscriber_id_fkey", columns: [table.subscriberId], foreignColumns: [usersTable.id] }),
+  foreignKey({ name: "subscription_quotes_creator_id_fkey", columns: [table.creatorId], foreignColumns: [usersTable.id] }),
+  // Match the live constraints so publishing cannot drop checkout safeguards.
+  check("subscription_quotes_check", sql`${table.expiresAt} > ${table.createdAt}`),
+  check("subscription_quotes_price_check", sql`${table.price} > 0`),
+]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptionsTable).omit({ id: true, createdAt: true });
 export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;

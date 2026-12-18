@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useQueryClient } from "@tanstack/react-query";
 import { type User, useGetMe, getGetMeQueryKey } from "@workspace/api-client-react";
 import { useAccount, useDisconnect, useSignMessage } from "wagmi";
+import { rememberWallet, sessionRequest } from "@/lib/authRequest";
+import { ANALYTICS_PREFERENCE_EVENT, identifyAnalyticsUser, resetAnalyticsUser } from "@/lib/analytics";
 
 type SessionPhase = "checking" | "unsigned" | "signing" | "verified" | "error";
 
@@ -23,21 +25,13 @@ interface UserContextType {
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
+export const walletMeQueryKey = (address: string | undefined) =>
+  [...getGetMeQueryKey(), address?.toLowerCase() ?? "disconnected"] as const;
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const authUrl = (path: string) => `${BASE}/api/auth/${path}`;
 
 async function authRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(authUrl(path), {
-    ...init,
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    const message = typeof body?.error === "string" ? body.error : `HTTP ${response.status}`;
-    throw Object.assign(new Error(message), { status: response.status });
-  }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+  return sessionRequest<T>(authUrl(path), init);
 }
 
 function errorStatus(error: unknown): number | undefined {
@@ -62,8 +56,15 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const activeRequest = useRef<AbortController | null>(null);
   const [retry, setRetry] = useState(0);
   const [session, setSession] = useState<SessionState>({ phase: "checking" });
+  const [analyticsPreferenceRevision, setAnalyticsPreferenceRevision] = useState(0);
   const isCurrent = (id: number, expected: string) =>
     requestNumber.current === id && currentAddress.current?.toLowerCase() === expected.toLowerCase();
+
+  useEffect(() => {
+    const refreshAnalyticsIdentity = () => setAnalyticsPreferenceRevision(value => value + 1);
+    window.addEventListener(ANALYTICS_PREFERENCE_EVENT, refreshAnalyticsIdentity);
+    return () => window.removeEventListener(ANALYTICS_PREFERENCE_EVENT, refreshAnalyticsIdentity);
+  }, []);
 
   useEffect(() => {
     // Wagmi reconnects asynchronously. A temporary reconnecting state must not
@@ -80,8 +81,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       void queryClient.cancelQueries();
       queryClient.clear();
     }
-    if (walletAddress) localStorage.setItem("mf_wallet_address", walletAddress);
-    else localStorage.removeItem("mf_wallet_address");
+    rememberWallet(walletAddress);
     setSession({ address: walletAddress, phase: "checking" });
 
     async function checkSession() {
@@ -176,7 +176,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         previousAddress.current = undefined;
         void queryClient.cancelQueries();
         queryClient.clear();
-        localStorage.removeItem("mf_wallet_address");
+        rememberWallet();
         disconnect();
       } catch (error) {
         if (id === requestNumber.current) {
@@ -191,7 +191,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
     && session.phase === "verified";
   const { data, isPending, isFetching, isError: profileFailed, error: profileError } = useGetMe({
     query: {
-      queryKey: [...getGetMeQueryKey(), walletAddress?.toLowerCase() ?? "disconnected"],
+      queryKey: walletMeQueryKey(walletAddress),
+      queryFn: ({ signal }) => sessionRequest<User>(`${BASE}/api/users/me`, {
+        signal, headers: { "x-wallet-address": walletAddress ?? "" },
+      }),
       enabled: verified,
       retry: false,
       staleTime: 0,
@@ -202,6 +205,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const isError = verified && profileFailed && !profileNotFound;
   const user = verified && data?.walletAddress.toLowerCase() === walletAddress.toLowerCase()
     ? data : null;
+  useEffect(() => {
+    if (user) {
+      identifyAnalyticsUser(user.id, { email: user.email, name: user.name });
+    } else if (session.phase === "unsigned") {
+      resetAnalyticsUser();
+    }
+  }, [user?.id, user?.email, user?.name, session.phase, analyticsPreferenceRevision]);
   const isLoading = status === "connecting" || status === "reconnecting"
     || (!!walletAddress && (!verified || isPending || (isFetching && !data)));
 

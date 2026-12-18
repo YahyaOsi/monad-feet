@@ -13,7 +13,7 @@ async function post(path: string, wallet: string, body: unknown) {
     body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "Subscription verification failed");
+  if (!response.ok) throw Object.assign(new Error(data.error ?? "Subscription verification failed"), { code: data.code });
   return data;
 }
 
@@ -28,6 +28,7 @@ export function useSubscriptionPayment() {
     if (!navigator.locks) throw new Error("This browser cannot safely coordinate payment recovery.");
     return navigator.locks.request(key, { ifAvailable: true }, async (lock) => {
       if (!lock) throw new Error("Subscription payment is already in progress in another tab.");
+      let verifiedMonthlyPrice: number | undefined;
       const verified = await recoverOrPaySubscription({
         storage: localStorage, key,
         recoverHash: () => window.prompt("A wallet submission may be pending. Do not pay again. Paste its transaction hash from your wallet to recover:"),
@@ -42,10 +43,25 @@ export function useSubscriptionPayment() {
         return quote;
         },
         send: (quote, onHash) => subscribeOnChain(quote.creatorWallet, quote.price, onHash),
-        verify: (quote, hash) => post("", wallet, { subscriberWalletAddress: wallet, creatorId,
-          quoteId: quote.id, txHash: hash }),
+        verify: async (quote, hash) => {
+          const result = await post("", wallet, { subscriberWalletAddress: wallet, creatorId,
+            quoteId: quote.id, txHash: hash });
+          const monthlyPrice = Number(quote.price);
+          if (Number.isFinite(monthlyPrice) && monthlyPrice > 0) {
+            verifiedMonthlyPrice = monthlyPrice;
+          }
+          return result;
+        },
       });
-      if (verified) trackProductEvent("subscription_verified");
+      if (verified) {
+        trackProductEvent("subscription_verified");
+        if (verifiedMonthlyPrice !== undefined) {
+          trackProductEvent("subscription_started", {
+            plan: "creator_subscription_monthly",
+            mrr: verifiedMonthlyPrice,
+          });
+        }
+      }
       return verified;
     });
   };

@@ -23,6 +23,10 @@ type UserResult = {
   totalLikes?: number;
   currentStreak?: number;
   streakPoints?: number;
+  appPoints?: number;
+  contractPoints?: number | null;
+  contractPointsStatus?: "available" | "not_registered" | "not_included";
+  isRanked?: boolean;
   registrationTxHash?: string | null;
   subscriptionPrice?: number | null;
 };
@@ -33,7 +37,12 @@ export default function Discover() {
   const [searching, setSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { data: leaderboard } = useGetLeaderboard({});
+  const {
+    data: leaderboard,
+    isLoading: leaderboardLoading,
+    isError: leaderboardError,
+    refetch: refetchLeaderboard,
+  } = useGetLeaderboard({});
   const { onlineUsers, onlineCount, isConnected, isOnline } = usePresence();
 
   const doSearch = useCallback(async (q: string) => {
@@ -63,7 +72,7 @@ export default function Discover() {
 
   const displayUsers: UserResult[] = results !== null
     ? results
-    : (leaderboard ?? []).map((e) => ({
+    : (leaderboardError ? [] : leaderboard ?? []).map((e) => ({
         id: e.userId,
         name: e.name,
         username: e.username,
@@ -72,6 +81,10 @@ export default function Discover() {
         totalLikes: (e as { likeCount?: number }).likeCount ?? 0,
         currentStreak: e.currentStreak,
         streakPoints: e.totalPoints,
+        appPoints: e.appPoints,
+        contractPoints: e.contractPoints,
+        contractPointsStatus: e.contractPointsStatus,
+        isRanked: true,
       }));
 
   return (
@@ -79,7 +92,7 @@ export default function Discover() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Discover</h1>
-          <p className="text-muted-foreground">Find other members of the Monad Feet community</p>
+          <p className="text-muted-foreground">Find other members of the MoFeet community</p>
         </div>
         <div className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-full border ${
           isConnected
@@ -154,14 +167,31 @@ export default function Discover() {
             ? results.length === 0
               ? "No users found"
               : `${results.length} result${results.length !== 1 ? "s" : ""}`
-            : `Top ${displayUsers.length} members by streak points`}
+            : leaderboardError
+              ? "Combined points are temporarily unavailable"
+              : leaderboardLoading
+                ? "Loading member rankings…"
+                : `Top ${displayUsers.length} members by combined all-time points`}
         </p>
         {results === null && (
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Trophy className="h-3 w-3 text-yellow-500" /> Ranked by points
+            <Trophy className="h-3 w-3 text-yellow-500" /> Ranked by combined points
           </div>
         )}
       </div>
+
+      {results === null && leaderboardError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <span>Live contract points could not be checked, so combined rankings are hidden rather than shown as zero.</span>
+          <button
+            type="button"
+            className="font-semibold text-primary underline underline-offset-4"
+            onClick={() => void refetchLeaderboard()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* User grid */}
       <div className="grid sm:grid-cols-2 gap-4">
@@ -236,8 +266,26 @@ export default function Discover() {
                       <div className="flex items-center justify-center mb-0.5">
                         <Trophy className="h-2.5 w-2.5 text-yellow-400" />
                       </div>
-                      <p className="text-sm font-bold text-yellow-600">{user.streakPoints ?? 0}</p>
-                      <p className="text-[10px] text-muted-foreground">pts</p>
+                      <p className="text-sm font-bold text-yellow-600" data-testid={user.isRanked ? "text-discover-combined-points" : undefined}>
+                        {(user.streakPoints ?? 0).toLocaleString()}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">{user.isRanked ? "total pts" : "app pts"}</p>
+                      {user.isRanked && (
+                        <p
+                          className="break-words text-[8px] leading-tight text-muted-foreground"
+                          title={user.contractPointsStatus === "not_registered"
+                            ? `App ${user.appPoints?.toLocaleString() ?? 0}; not registered on contract`
+                            : user.contractPointsStatus === "not_included"
+                              ? `App ${user.appPoints?.toLocaleString() ?? 0}; contract not included`
+                              : `App ${user.appPoints?.toLocaleString() ?? "Unavailable"} + contract ${user.contractPoints?.toLocaleString() ?? "Unavailable"}`}
+                        >
+                          {user.contractPointsStatus === "not_registered"
+                            ? `App ${user.appPoints?.toLocaleString() ?? 0} · not registered`
+                            : user.contractPointsStatus === "not_included"
+                              ? `App ${user.appPoints?.toLocaleString() ?? 0}`
+                              : `App ${user.appPoints?.toLocaleString() ?? "Unavailable"} + Contract ${user.contractPoints?.toLocaleString() ?? "Unavailable"}`}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </CardContent>
@@ -247,7 +295,7 @@ export default function Discover() {
         })}
       </div>
 
-      {displayUsers.length === 0 && !searching && (
+      {displayUsers.length === 0 && !searching && !leaderboardLoading && !leaderboardError && (
         <div className="text-center py-16 text-muted-foreground">
           <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
           <p className="font-medium">No members found</p>

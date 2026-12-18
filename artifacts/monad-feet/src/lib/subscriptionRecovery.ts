@@ -33,12 +33,20 @@ export async function recoverOrPaySubscription(options: {
         storage.setItem(key, JSON.stringify(pending));
       });
     } catch (error) {
-      if (!pending?.hash && /user rejected|user denied/i.test((error as Error).message)) storage.removeItem(key);
+      if ((error as { code?: string }).code === "TRANSACTION_REVERTED" ||
+          (!pending?.hash && /user rejected|user denied/i.test((error as Error).message))) storage.removeItem(key);
       throw error;
     }
   }
   if (!pending?.hash) throw new Error("Payment hash unavailable; do not send another payment.");
-  await options.verify(pending.quote, pending.hash);
+  try {
+    await options.verify(pending.quote, pending.hash);
+  } catch (error) {
+    // Only a definitive reverted receipt permits a fresh attempt. Pending,
+    // mismatched and unavailable verification must retain the original hash.
+    if ((error as { code?: string }).code === "TRANSACTION_REVERTED") storage.removeItem(key);
+    throw error;
+  }
   storage.removeItem(key);
   return true;
 }

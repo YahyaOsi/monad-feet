@@ -26,7 +26,7 @@ async function isSubscribedTo(subscriberId: number, creatorId: number): Promise<
 // GET /api/dm/muted — list muted user IDs for current user
 router.get("/dm/muted", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -41,7 +41,7 @@ router.get("/dm/muted", async (req, res): Promise<void> => {
 // POST /api/dm/mute/:userId — mute a user
 router.post("/dm/mute/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -59,7 +59,7 @@ router.post("/dm/mute/:userId", async (req, res): Promise<void> => {
 // DELETE /api/dm/mute/:userId — unmute a user
 router.delete("/dm/mute/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -76,7 +76,7 @@ router.delete("/dm/mute/:userId", async (req, res): Promise<void> => {
 // PUT /api/dm/settings — toggle dmRequiresSubscription (before /:userId)
 router.put("/dm/settings", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
 
   const dmRequiresSubscription = req.body?.dmRequiresSubscription;
   if (typeof dmRequiresSubscription !== "boolean") {
@@ -98,7 +98,7 @@ router.put("/dm/settings", async (req, res): Promise<void> => {
 // GET /api/dm/conversations — list all conversations, with isMuted flag
 router.get("/dm/conversations", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -145,7 +145,7 @@ router.get("/dm/conversations", async (req, res): Promise<void> => {
 // Requires protectApi's signed session and same-origin checks like all DM routes.
 router.delete("/dm/conversations/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -163,7 +163,7 @@ router.delete("/dm/conversations/:userId", async (req, res): Promise<void> => {
 // GET /api/dm/:userId — fetch thread, with isMuted & isBlocked on otherUser
 router.get("/dm/:userId", async (req, res): Promise<void> => {
   const wallet = getWalletAddress(req);
-  if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
   const me = await getUserByWallet(wallet);
   if (!me) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -253,7 +253,7 @@ router.get("/dm/:userId", async (req, res): Promise<void> => {
 export function createSendDmHandler(notifyParticipants: typeof notifyDmParticipants = notifyDmParticipants): RequestHandler {
   return async (req, res): Promise<void> => {
     const wallet = getWalletAddress(req);
-    if (!wallet) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+    if (!wallet) { res.status(400).json({ error: "Wallet address required" }); return; }
     const me = await getUserByWallet(wallet);
     if (!me) { res.status(404).json({ error: "User not found" }); return; }
 

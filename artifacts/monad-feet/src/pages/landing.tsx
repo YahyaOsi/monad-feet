@@ -1,109 +1,121 @@
-import { useUser } from "@/context/UserContext";
-import { useAccount } from "wagmi";
-import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { Link, Redirect } from "wouter";
-import { Wallet, ArrowRight, Camera, Coins, Flame, Users, KeyRound, CalendarClock } from "lucide-react";
-import { MonadLoading } from "@/components/MonadLoading";
+import { Link } from "wouter";
+import { ArrowRight, Lock, Camera, Coins, Flame, Users, KeyRound, CalendarClock, Image, Trophy, WalletCards, ChartNoAxesCombined, type LucideIcon } from "lucide-react";
+import { SiTelegram, SiX } from "react-icons/si";
 import { FootMark, PublicShell, Reveal, ExternalLink } from "@/components/public/PublicShell";
 import { TREATMENTS } from "@/content/publicContent";
+import { HOMEPAGE_CONTENT } from "@/content/homepageContent";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
-import { PROJECT_SOCIALS, useBetaStatus } from "@/lib/publicSite";
-import { onboardingPath, postLoginPath } from "@/lib/shareNavigation";
+import { PUBLIC_SEO } from "@/lib/seo";
+import { PROJECT_SOCIALS } from "@/lib/publicSite";
 
-const TICKER = ["Photo posts", "Monthly MON subscriptions", "Private Feed", "Daily streaks", "Foot spa rewards", "Weekly stats", "Leaderboards", "Wallet identity"];
-
-const FEATURES = [
-  { icon: Camera, title: "Post photos", desc: "Share photos with captions and a public link. Keep some posts public and some for subscribers." },
-  { icon: Coins, title: "Subscribe in MON", desc: "Creators set a monthly price. Each subscription lasts 30 days." },
-  { icon: Flame, title: "Show up daily", desc: "Check in, build a streak and collect points and milestone rewards." },
-  { icon: Users, title: "Find your people", desc: "Search, trending posts, replies and online presence keep the feed lively." },
+const TICKER: { icon: LucideIcon; label: string }[] = [
+  { icon: Lock, label: "Exclusive posts" },
+  { icon: Image, label: "Public photos" },
+  { icon: Coins, label: "Monthly MON subscriptions" },
+  { icon: Lock, label: "Private feed" },
+  { icon: Flame, label: "Daily streaks" },
+  { icon: Camera, label: "Foot spa rewards" },
+  { icon: ChartNoAxesCombined, label: "Weekly stats" },
+  { icon: Trophy, label: "Leaderboards" },
+  { icon: WalletCards, label: "Wallet identity" },
 ];
 
+const FEATURES = HOMEPAGE_CONTENT.features.map((feature, index) => ({
+  ...feature, icon: [Camera, Coins, Flame, Users][index],
+}));
+
 export default function Landing() {
-  const { isConnected } = useAccount();
-  const { openConnectModal } = useConnectModal();
-  const { user, isLoading } = useUser();
-  const isBeta = useBetaStatus();
-  const returnTo = postLoginPath(window.location.search);
   usePageMetadata(
-    "Monad Feet, social and creator community on Monad",
-    "Share photos, subscribe to creators in MON and play the foot spa rewards game on Monad Mainnet.",
+    PUBLIC_SEO["/"].title,
+    PUBLIC_SEO["/"].description,
   );
 
-  if (isLoading) return <MonadLoading />;
-  if (isConnected && user) return <Redirect to={returnTo ?? "/feed"} />;
-  if (isConnected && !user) return <Redirect to={onboardingPath(returnTo)} />;
-
-  const connect = (testId: string) => (
-    <button
-      type="button"
-      className="mfp-btn mfp-violet"
-      onClick={() => openConnectModal?.()}
-      disabled={!openConnectModal}
-      data-testid={testId}
-    >
-      <Wallet className="h-4 w-4" /> Connect wallet
-    </button>
+  const connect = (testId: string, label = "Open app") => (
+    <Link href="/app" className="mfp-btn mfp-violet" data-testid={testId}>
+      {label} <ArrowRight className="h-4 w-4" />
+    </Link>
   );
 
   return (
     <PublicShell>
-      <section className="relative isolate overflow-hidden">
-        <div className="mfp-orb -left-24 top-0 h-96 w-96" style={{ background: "hsl(var(--mfp-violet) / .5)" }} aria-hidden />
-        <div className="mfp-orb right-0 top-40 h-80 w-80" style={{ background: "hsl(var(--mfp-sun) / .5)", animationDelay: "-6s" }} aria-hidden />
-        <div className="relative mx-auto grid max-w-6xl gap-10 px-5 pb-20 pt-14 sm:px-8 sm:pt-24 lg:grid-cols-[1.4fr_1fr] lg:items-center">
-          <div>
-            <p className="mfp-mono text-xs uppercase tracking-[0.25em] mfp-muted">
-              {isBeta ? "Beta on Monad Mainnet" : "On Monad Mainnet"}
+      <section className="relative isolate overflow-hidden" aria-labelledby="hero-heading">
+        <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: "radial-gradient(ellipse at 13% 18%, hsl(var(--mfp-violet) / .12), transparent 52%), radial-gradient(ellipse at 85% 80%, hsl(var(--mfp-sun) / .1), transparent 47%)" }} aria-hidden />
+        <div className="relative mx-auto grid max-w-6xl gap-10 px-5 pb-14 pt-11 sm:px-8 sm:py-16 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:gap-16 lg:py-20">
+          <div className="min-w-0">
+            <p className="mfp-mono text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: "hsl(var(--mfp-violet))" }}>
+              Exclusive content for crypto creators
             </p>
-            <h1 className="mfp-display mt-5 text-[clamp(4rem,15vw,10.5rem)]" data-testid="text-hero-title">
-              Monad
-              <br />
-              <span style={{ color: "hsl(var(--mfp-violet))" }}>Feet</span>
+            <h1 id="hero-heading" className="mfp-display mt-5 text-[clamp(3.75rem,11vw,7.75rem)] sm:mt-6" data-testid="text-hero-title">
+              Mo<span style={{ color: "hsl(var(--mfp-violet))" }}>Feet</span>
             </h1>
-            <p className="mt-8 max-w-lg text-lg mfp-muted" data-testid="text-welcome">
-              A social and creator community where your wallet is your profile. Share photos, support creators with MON subscriptions and earn points through daily activities.
+            <p className="mt-5 max-w-xl text-pretty text-[clamp(1.35rem,3.1vw,1.9rem)] font-semibold leading-tight tracking-tight sm:mt-6" data-testid="text-hero-tagline">
+              {HOMEPAGE_CONTENT.tagline}
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              {connect("button-connect-wallet")}
-              <Link href="/docs" className="mfp-btn" data-testid="link-hero-docs">
-                Read the docs <ArrowRight className="h-4 w-4" />
+            <p className="mt-4 max-w-[42ch] text-pretty text-base leading-relaxed mfp-muted sm:text-lg" data-testid="text-welcome">
+              {HOMEPAGE_CONTENT.welcome}
+            </p>
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <Link href="/creators" className="mfp-btn mfp-violet justify-center" data-testid="button-monetize-alpha">
+                Monetize Your Alpha <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link href="/app" className="mfp-btn justify-center" data-testid="button-unlock-exclusive">
+                Unlock Exclusive Content <Lock className="h-4 w-4" />
               </Link>
             </div>
-            <p className="mt-4 text-sm mfp-muted">Already a member? Connect to sign in.</p>
+            <Link href="/feed" className="mt-4 inline-block text-sm font-semibold underline underline-offset-4">
+              {HOMEPAGE_CONTENT.browse}
+            </Link>
+            <p className="mt-5 max-w-[48ch] text-pretty text-sm leading-relaxed mfp-muted">{HOMEPAGE_CONTENT.network} <Link href="/docs#faq" className="font-semibold underline underline-offset-4" data-testid="link-hero-facts">Read the project facts</Link>.</p>
           </div>
 
-          <div className="relative mx-auto flex aspect-square w-full max-w-sm items-center justify-center" aria-hidden>
-            <span className="mfp-ripple inset-0" />
-            <span className="mfp-ripple inset-0" style={{ animationDelay: "-3s" }} />
-            <div className="mfp-violet absolute inset-8 rounded-full opacity-95" />
-            <FootMark className="mfp-step absolute left-[24%] top-[22%] h-40 w-28 text-[hsl(var(--mfp-sun))]" />
-            <FootMark className="mfp-step absolute right-[22%] top-[32%] h-40 w-28 text-[hsl(var(--mfp-paper))]" />
-            <style>{`.mfp-step:nth-of-type(1){--r:-14deg}.mfp-step:nth-of-type(2){--r:12deg;animation-delay:-2.5s}`}</style>
-          </div>
+          <figure className="mfp-panel relative mx-auto w-full min-w-0 max-w-[25rem] overflow-hidden shadow-[0_24px_70px_-35px_hsl(var(--mfp-violet)/.6)] lg:mr-0" data-testid="preview-locked-post">
+              <div className="flex items-center gap-3 border-b mfp-line px-5 py-4">
+                <span className="mfp-violet inline-flex h-10 w-10 items-center justify-center rounded-full" aria-hidden>
+                  <FootMark className="h-5 w-3" rotate={-12} />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-bold leading-tight">Example creator</p>
+                  <p className="mfp-mono text-[11px] mfp-muted">Sample post</p>
+                </div>
+                <span className="mfp-mono ml-auto rounded-full border mfp-line px-2.5 py-1 text-[10px] uppercase tracking-widest">Exclusive</span>
+              </div>
+              <div className="relative isolate aspect-[5/4] overflow-hidden lg:aspect-square">
+                <div className="absolute inset-0 -z-10" style={{ background: "radial-gradient(ellipse at 24% 15%, hsl(var(--mfp-violet) / .55), transparent 68%), radial-gradient(ellipse at 90% 95%, hsl(var(--mfp-sun) / .34), transparent 62%), hsl(var(--mfp-paper))" }} aria-hidden />
+                <div className="pointer-events-none absolute inset-3 rounded-2xl border opacity-50 mfp-line" aria-hidden />
+                <FootMark className="pointer-events-none absolute -right-7 bottom-1 h-52 w-36 opacity-[.12] sm:h-64 sm:w-44" rotate={22} />
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center">
+                  <span className="mfp-violet inline-flex h-14 w-14 items-center justify-center rounded-2xl"><Lock className="h-6 w-6" aria-hidden /></span>
+                  <p className="px-6 font-bold">Photo for subscribers</p>
+                </div>
+              </div>
+              <figcaption className="border-t mfp-line px-5 py-4 text-sm mfp-muted" data-testid="text-preview-label">
+                Example only. Not a real creator or post.
+              </figcaption>
+          </figure>
         </div>
       </section>
 
-      <div className="overflow-hidden border-y mfp-line py-4 mfp-sun" aria-hidden>
+      <div className="overflow-hidden border-y mfp-line py-3" style={{ background: "hsl(var(--mfp-violet) / .08)" }} aria-hidden>
         <div className="mfp-marquee">
-          {[...TICKER, ...TICKER].map((t, i) => (
-            <span key={i} className="mfp-display mx-6 whitespace-nowrap text-2xl" style={{ letterSpacing: "-0.02em" }}>
-              {t}
-              <FootMark className="ml-6 inline-block h-5 w-3" rotate={20} />
+          {[...TICKER, ...TICKER].map(({ icon: Icon, label }, i) => (
+            <span key={i} className="mx-5 whitespace-nowrap text-sm font-semibold mfp-muted">
+              <Icon className="mr-2 inline-block h-4 w-4 align-middle" aria-hidden />
+              {label}
+              <span className="ml-5 text-xs" style={{ color: "hsl(var(--mfp-violet))" }} aria-hidden>◆</span>
             </span>
           ))}
         </div>
       </div>
 
-      <section className="mx-auto max-w-6xl px-5 py-24 sm:px-8" aria-labelledby="features-heading">
+      <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24" aria-labelledby="features-heading">
         <Reveal>
           <h2 id="features-heading" className="mfp-display max-w-3xl text-[clamp(2.4rem,6vw,4.5rem)]">
             Where creators and community connect.
           </h2>
         </Reveal>
-        <div className="mt-12 grid gap-4 md:grid-cols-6">
+        <div className="mt-8 grid gap-4 sm:mt-12 sm:grid-cols-2">
           {FEATURES.map((f, i) => (
-            <Reveal key={f.title} delay={i * 90} className={i === 0 ? "md:col-span-4" : i === 3 ? "md:col-span-4 md:col-start-3" : "md:col-span-2"}>
+            <Reveal key={f.title} delay={i * 90}>
               <div className="mfp-panel h-full p-7" data-testid={`card-feature-${i}`}>
                 <f.icon className="h-6 w-6" style={{ color: "hsl(var(--mfp-violet))" }} aria-hidden />
                 <h3 className="mt-6 text-2xl font-bold tracking-tight">{f.title}</h3>
@@ -115,14 +127,14 @@ export default function Landing() {
       </section>
 
       <section className="border-y mfp-line" style={{ background: "hsl(var(--mfp-paper2))" }} aria-labelledby="spa-heading">
-        <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8">
+        <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24">
           <Reveal>
             <p className="mfp-mono text-xs uppercase tracking-[0.25em] mfp-muted">The foot spa</p>
             <h2 id="spa-heading" className="mfp-display mt-4 max-w-3xl text-[clamp(2.4rem,6vw,4.5rem)]">
               Three treatments. One daily ritual.
             </h2>
             <p className="mfp-muted mt-5 max-w-xl">
-              Pick a treatment, pay in MON and collect points. Each treatment can be bought up to 10 times per UTC day, and each purchase is its own transaction. Points have no cash value.
+              {HOMEPAGE_CONTENT.spa}
             </p>
           </Reveal>
           <div className="mt-12 grid gap-4 md:grid-cols-3">
@@ -146,7 +158,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-5 py-24 sm:px-8" aria-labelledby="access-heading">
+      <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24" aria-labelledby="access-heading">
         <Reveal>
           <h2 id="access-heading" className="mfp-display text-[clamp(2.4rem,6vw,4.5rem)]">How to get in</h2>
         </Reveal>
@@ -155,7 +167,7 @@ export default function Landing() {
             <div className="mfp-panel h-full p-7" data-testid="card-access-invite">
               <KeyRound className="h-6 w-6" style={{ color: "hsl(var(--mfp-violet))" }} aria-hidden />
               <h3 className="mt-5 text-2xl font-bold">Invite code <span className="mfp-sun mfp-mono ml-2 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest">Open now</span></h3>
-              <p className="mfp-muted mt-2">Connect your wallet and enter an invite code from a member or the Monad Feet team.</p>
+              <p className="mfp-muted mt-2">If you do not hold a CHOG Genesis NFT, join with an unused invite code. Request one from <a href={PROJECT_SOCIALS.x} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"><SiX aria-hidden />{PROJECT_SOCIALS.xHandle} on X</a>, or ask an existing member. Then connect your wallet and complete registration.</p>
               <div className="mt-6">{connect("button-connect-access-wallet")}</div>
             </div>
           </Reveal>
@@ -164,7 +176,7 @@ export default function Landing() {
               <CalendarClock className="h-6 w-6" style={{ color: "hsl(var(--mfp-violet))" }} aria-hidden />
               <h3 className="mt-5 text-2xl font-bold">CHOG NFT access <span className="mfp-mono mfp-muted ml-2 text-[10px] uppercase tracking-widest">Open now</span></h3>
               <p className="mfp-muted mt-2">
-                Hold a CHOG Genesis NFT in your wallet to join without an invite after an ownership check and signed registration. Current holders receive the ChogNFT holder badge. Monad Feet NFT access is not available yet; its mint is coming soon.
+                Hold a CHOG Genesis NFT in your wallet to join without an invite after an ownership check and signed registration. Current holders receive the ChogNFT holder badge. MoFeet NFT access is not available yet; its mint is coming soon.
               </p>
               <Link href="/roadmap" className="mt-6 inline-flex items-center gap-2 font-semibold underline underline-offset-4" data-testid="link-access-roadmap">
                 See the roadmap <ArrowRight className="h-4 w-4" />
@@ -174,14 +186,14 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-5 pb-24 sm:px-8">
+      <section className="mx-auto max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24">
         <Reveal>
           <div className="mfp-violet rounded-[2rem] p-8 sm:p-14">
             <h2 className="mfp-display text-[clamp(2.4rem,6vw,4.5rem)]">Follow along.</h2>
             <p className="mt-4 max-w-md opacity-90">Updates and community conversation happen on X and Telegram.</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <ExternalLink href={PROJECT_SOCIALS.x} testId="link-cta-x" className="mfp-btn mfp-sun">X, @MonadFeet</ExternalLink>
-              <ExternalLink href={PROJECT_SOCIALS.telegram} testId="link-cta-telegram" className="mfp-btn" >Telegram</ExternalLink>
+              <ExternalLink href={PROJECT_SOCIALS.x} testId="link-cta-x" className="mfp-btn mfp-sun"><SiX aria-hidden />{PROJECT_SOCIALS.xHandle} on X<ArrowRight className="h-4 w-4" /></ExternalLink>
+              <ExternalLink href={PROJECT_SOCIALS.telegram} testId="link-cta-telegram" className="mfp-btn"><SiTelegram aria-hidden />Telegram<ArrowRight className="h-4 w-4" /></ExternalLink>
             </div>
           </div>
         </Reveal>

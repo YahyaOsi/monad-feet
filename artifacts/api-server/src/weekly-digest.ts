@@ -174,7 +174,7 @@ async function runDigest(): Promise<void> {
       ? highlights.join(" · ")
       : "Keep posting to build your streak!";
 
-    const delivered = await deliverWeeklyDigest(row.userId, `Your week: ${weekLabel}`, `DIGEST:${JSON.stringify(stats)}`, now);
+    const delivered = await deliverWeeklyDigest(row.userId, `Your week on MoFeet: ${weekLabel}`, `DIGEST:${JSON.stringify(stats)}`, now);
     if (!delivered) continue;
 
     sent++;

@@ -23,14 +23,18 @@ test("guest-readable GETs do not claim a stored, unverified wallet identity", as
   try {
     for (const path of [
       "/api/posts/42",
+      "/api/posts?view=exclusive",
       "/api/posts?authorId=8",
       "/api/posts/42/comments",
       "/api/users/8",
+      "/api/public/profiles/creator_8",
+      "/api/public/featured-creators",
       "/api/subscriptions/price/8",
     ]) {
       await customFetch(path, { method: "GET", responseType: "json" });
     }
-    assert.equal(seenHeaders.length, 5);
+    await customFetch("/api/badges?userId=8", { credentials: "omit", responseType: "json" });
+    assert.equal(seenHeaders.length, 9);
     assert.ok(seenHeaders.every((headers) => headers.get("x-wallet-address") === ""));
   } finally {
     globalThis.fetch = originalFetch;

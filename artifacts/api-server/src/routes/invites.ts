@@ -16,7 +16,7 @@ router.get("/invites", async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
   const walletAddress = getWalletAddress(req);
   if (!walletAddress) {
-    res.status(400).json({ error: "Missing x-wallet-address header" });
+    res.status(400).json({ error: "Wallet address required" });
     return;
   }
 

@@ -20,10 +20,15 @@ import rewardsRouter from "./rewards";
 import gameRouter from "./game";
 import dailyBonusRouter from "./daily-bonus";
 import chainEventsRouter from "./chain-events";
+import dailyDropsRouter from "./daily-drops";
+import mintRouter from "./mint";
+import sitemapRouter from "./sitemap";
+import teamBoostRouter from "./team-boost";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(sitemapRouter);
 router.use(authRouter);
 router.use(usersRouter);
 router.use(invitesRouter);
@@ -44,5 +49,8 @@ router.use(rewardsRouter);
 router.use(gameRouter);
 router.use(dailyBonusRouter);
 router.use(chainEventsRouter);
+router.use(dailyDropsRouter);
+router.use(mintRouter);
+router.use(teamBoostRouter);
 
 export default router;

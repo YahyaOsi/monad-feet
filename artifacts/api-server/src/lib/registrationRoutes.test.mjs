@@ -6,12 +6,13 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 test("registration routes: preflight, renamed recovery, signed identity, atomic races and idempotency", async () => {
-  const names = ["usersTable", "verifiedRegistrationsTable", "inviteCodesTable", "streaksTable", "postsTable", "postLikesTable", "subscriptionsTable", "privatePostsTable"];
+  const names = ["usersTable", "verifiedRegistrationsTable", "inviteCodesTable", "streaksTable", "pointAwardsTable", "postsTable", "postLikesTable", "subscriptionsTable", "privatePostsTable"];
   const tables = Object.fromEntries(names.map(name => [name, new Proxy({ name }, { get: (t, key) => key === "name" ? t.name : `${name}.${String(key)}` })]));
-  let rows, nextId, queue = Promise.resolve(), chainCalls, failInsert, failDiscovery, denyAttempt;
+  let rows, nextId, queue = Promise.resolve(), chainCalls, failInsert, failDiscovery, denyAttempt, holder, nftFailure, nftChecks;
   const wallet = `0x${"11".repeat(20)}`, other = `0x${"22".repeat(20)}`, hash = `0x${"aa".repeat(32)}`;
   const reset = () => {
     rows = Object.fromEntries(names.map(name => [name, []])); nextId = 1; chainCalls = 0; failInsert = false; failDiscovery = false; denyAttempt = false;
+    holder = false; nftFailure = false; nftChecks = [];
     rows.inviteCodesTable.push({ id: 1, code: "FRESH", usedById: null, usedAt: null, ownerId: null });
   };
   const column = c => c.split(".")[1];
@@ -62,11 +63,17 @@ test("registration routes: preflight, renamed recovery, signed identity, atomic 
   const verified = async user => rows.verifiedRegistrationsTable.some(r => r.userId === user.id && r.txHash === user.registrationTxHash);
   globalThis.__registrationFixture = {
     ...tables, db, eq, sql, and: (...predicates) => r => predicates.every(p => p(r)),
+    recordPointAward: async (_tx, input) => { rows.pointAwardsTable.push(input); },
     isNull: c => r => r[column(c)] === null,
     isNotNull: c => r => r[column(c)] !== null && r[column(c)] !== undefined, verified,
     allowAttempt: (key, limit) => { assert.ok(key.startsWith("registration-prepare:")); assert.equal(limit, 6); return !denyAttempt; },
     discover: async () => { chainCalls++; if (failDiscovery) throw new Error("RPC unavailable"); return { registered: true, txHash: hash }; },
     verify: async (h, w) => { chainCalls++; return h === hash && (w === wallet || w === other); },
+    hasChogNft: async (w, fresh) => {
+      nftChecks.push({ wallet: w, fresh });
+      if (nftFailure) throw new Error("Synthetic NFT RPC outage");
+      return holder;
+    },
   };
   const folder = await mkdtemp(new URL("../../.registration-test-", import.meta.url));
   try {
@@ -76,7 +83,7 @@ test("registration routes: preflight, renamed recovery, signed identity, atomic 
       plugins: [{
         name: "isolated-registration",
         setup(b) {
-          b.onResolve({ filter: /^(@workspace\/db|drizzle-orm)$|\/(walletAuth|contentPrivacy|registrationChain)$/ }, args => {
+          b.onResolve({ filter: /^(@workspace\/db|drizzle-orm)$|\/(walletAuth|contentPrivacy|registrationChain|chog|pointAwards|teamBoosts|decemberCampaign)$/ }, args => {
             // Keep real normalization/error handling, inject only chain operations.
             return { path: args.path, namespace: "fixture" };
           });
@@ -84,8 +91,12 @@ test("registration routes: preflight, renamed recovery, signed identity, atomic 
             let contents;
             if (args.path === "@workspace/db") contents = `export const {db,${names.join(",")}}=globalThis.__registrationFixture;`;
             else if (args.path === "drizzle-orm") contents = `export const {eq,sql,and,isNull,isNotNull}=globalThis.__registrationFixture; export const ilike=eq,or=and,desc=x=>x;`;
+            else if (args.path.endsWith("pointAwards")) contents = `export const recordPointAward=globalThis.__registrationFixture.recordPointAward;`;
+            else if (args.path.endsWith("teamBoosts")) contents = `export const getActiveTeamBoost=async()=>null,calculateInvitationReward=(n)=>({basePoints:n,bonusPoints:0,totalPoints:n,boosted:false}),recordTeamBoostRewardEvent=async()=>{},ensureConfiguredTeamBoostsActivated=async()=>{};`;
+            else if (args.path.endsWith("decemberCampaign")) contents = `export const ensureDecemberCampaignDistributed=async()=>{};`;
             else if (args.path.endsWith("walletAuth")) contents = `export const hasVerifiedRegistration=globalThis.__registrationFixture.verified,allowAttempt=globalThis.__registrationFixture.allowAttempt;`;
-            else if (args.path.endsWith("contentPrivacy")) contents = `export const bindNewImage=()=>{},viewerId=()=>null;`;
+            else if (args.path.endsWith("contentPrivacy")) contents = `export const bindNewImage=()=>{},viewerId=()=>null,publicSubscriberCounts=async()=>new Map();`;
+            else if (args.path.endsWith("chog")) contents = `export const hasChogNft=globalThis.__registrationFixture.hasChogNft; export const CHOG_COLLECTION="0xc96d31f8626c6d03fae5dcd3d61e3fb9f4a73763";`;
             else contents = `export {normalizeRegistrationUsername,isUniqueViolation} from ${JSON.stringify(new URL("./registrationChain.ts", import.meta.url).pathname)}; export const discoverRegistration=globalThis.__registrationFixture.discover,verifyRegistration=globalThis.__registrationFixture.verify;`;
             return { contents, loader: "js", resolveDir: new URL(".", import.meta.url).pathname };
           });
@@ -134,11 +145,13 @@ test("registration routes: preflight, renamed recovery, signed identity, atomic 
     assert.equal(rows.usersTable[0].username, "new_handle");
     assert.equal(rows.verifiedRegistrationsTable.length, 1);
     assert.equal(rows.streaksTable.length, 1);
+    assert.equal(rows.pointAwardsTable.filter(row => row.source === "signup").length, 1, "signup points are timestamped once");
     reset();
     rows.usersTable.push({ id: 99, username: "inviter", walletAddress: `0x${"33".repeat(20)}` });
     rows.inviteCodesTable[0].ownerId = 99;
     assert.equal((await register()).status, 201);
     assert.equal(rows.streaksTable.find(r => r.userId === 99).totalPoints, 10);
+    assert.equal(rows.pointAwardsTable.filter(row => row.source === "referral" && row.userId === 99).length, 1);
     assert.equal((await register()).status, 200);
     assert.equal(rows.streaksTable.filter(r => r.userId === 99).length, 1, "retry must not duplicate referral reward");
     reset();
@@ -165,6 +178,30 @@ test("registration routes: preflight, renamed recovery, signed identity, atomic 
     assert.deepEqual(nameRace.map(r => r.status).sort(), [201, 409]);
     assert.equal(nameRace.find(r => r.status === 409).body.code, "USERNAME_TAKEN");
     assert.equal(rows.inviteCodesTable.filter(r => r.usedById !== null).length, 1);
+    reset();
+    holder = true;
+    assert.equal((await prepare({ username: "holder_name", inviteCode: "" })).status, 200);
+    holder = false;
+    assert.equal((await register("holder_name", wallet, "")).status, 400, "ownership lost after preflight cannot bypass an invite");
+    assert.equal(rows.usersTable.length, 0);
+    holder = true;
+    assert.equal((await register("holder_name", wallet, "")).status, 201);
+    assert.equal(rows.usersTable[0].admissionMethod, "chog");
+    assert.ok(nftChecks.every(check => check.fresh && check.wallet === wallet));
+    assert.equal(rows.inviteCodesTable.filter(row => row.ownerId === rows.usersTable[0].id).length, 0,
+      "starter invite policy remains unchanged without owner approval");
+    const replay = await register("holder_name", wallet, "");
+    assert.equal(replay.status, 200);
+    assert.equal(rows.usersTable.length, 1);
+    reset();
+    holder = true;
+    assert.equal((await register()).status, 201);
+    assert.equal(rows.usersTable[0].admissionMethod, "invite", "using an invite preserves independent admission");
+    reset();
+    nftFailure = true;
+    assert.equal((await register("holder_name", wallet, "")).status, 503);
+    assert.equal(rows.usersTable.length, 0);
+    assert.equal((await register()).status, 201, "valid invite entry survives an NFT RPC outage");
   } finally {
     delete globalThis.__registrationFixture;
     await rm(folder, { recursive: true, force: true });

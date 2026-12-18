@@ -2,13 +2,27 @@
  * TEST ONLY — import into a Playwright test. No network API/RPC is contacted.
  * The fixture address has no known key, and fake hashes are NOT real payments.
  */
+import { readFile } from "node:fs/promises";
+import { communityFixture } from "./community-fixture.mjs";
+
 export const ADDRESS = "0x1111111111111111111111111111111111111111";
 export const CONTRACT = "0x616929D84ED483a26a568fC97A364e5c5eCBe39D";
 export const TREASURY = "0x23B4C6DdcA73ba99045E1c0Def939BD41932E773";
 export const FAKE_HASH = `0x${"ab".repeat(32)}`;
 
+/** Install only in a browser context whose API requests are intercepted. */
+export async function installSocialWallet(context) {
+  const [wallet, runtime] = await Promise.all([
+    readFile(new URL("./monad-feet-browser-wallet.js", import.meta.url), "utf8"),
+    readFile(new URL("./monad-registry-runtime.hex", import.meta.url), "utf8"),
+  ]);
+  await context.addInitScript({
+    content: `${wallet}\nwindow.__MF_TEST_WALLET__.setRuntimeCode(${JSON.stringify(runtime.trim())});`,
+  });
+}
+
 /** Call before page.goto; origin is the preview URL origin, not the API origin. */
-export async function installMonadFeetFixtures(context, origin) {
+export async function installMonadFeetFixtures(context, origin, { community = false } = {}) {
   const allowedOrigin = new URL(origin).origin;
   const state = { claimMode: "success", claims: [], totalPurchases: 0, enabled: true };
   const user = {
@@ -18,8 +32,12 @@ export async function installMonadFeetFixtures(context, origin) {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const json = (route, body, status = 200) => route.fulfill({
-    status, contentType: "application/json", body: JSON.stringify(body),
+    status, contentType: "application/json", ...(status === 204 ? {} : { body: JSON.stringify(body) }),
   });
+  const communityApi = community ? communityFixture(user) : null;
+  if (communityApi && context.routeWebSocket) {
+    await context.routeWebSocket("**/*", socket => socket.close());
+  }
   await context.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -38,8 +56,10 @@ export async function installMonadFeetFixtures(context, origin) {
     if (path === "/api/auth/logout" && method === "POST")
       return json(route, {}, 200);
     if (path === "/api/users/me" && method === "GET") return json(route, user);
+    const response = communityApi?.handle(url, method, request.postData());
+    if (response) return json(route, response.body, response.status);
     if (path === "/api/game" && method === "GET") {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date(communityApi?.state.now ?? Date.now()).toISOString().slice(0, 10);
       const next = new Date(`${today}T00:00:00.000Z`);
       next.setUTCDate(next.getUTCDate() + 1);
       const prices = ["1.43", "14.3", "143"];
@@ -91,5 +111,5 @@ export async function installMonadFeetFixtures(context, origin) {
     // Never leak unlisted API calls into the real server.
     return json(route, { error: `Unmocked isolated API: ${method} ${path}` }, 501);
   });
-  return { state, user };
+  return { state, user, community: communityApi?.state };
 }

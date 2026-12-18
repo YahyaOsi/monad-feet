@@ -79,9 +79,11 @@ function resolveUrl(input: RequestInfo | URL): string {
 }
 
 function isPublicRead(method: string, input: RequestInfo | URL): boolean {
-  if (method !== "GET") return false;
+  if (method !== "GET" && method !== "HEAD") return false;
   const pathname = new URL(resolveUrl(input), "http://localhost").pathname;
   return pathname === "/api/posts"
+    || pathname === "/api/public/featured-creators"
+    || /^\/api\/public\/profiles\/[a-z0-9_]+$/i.test(pathname)
     || /^\/api\/posts\/\d+$/.test(pathname)
     || /^\/api\/posts\/\d+\/comments$/.test(pathname)
     || /^\/api\/users\/\d+$/.test(pathname)
@@ -362,13 +364,14 @@ export async function customFetch<T = unknown>(
   // Share pages and their public comments/creator data must work for guests
   // even when an old wallet address is still present in local storage. The
   // server authenticates writes and member-only reads from the session cookie.
-  if (isPublicRead(method, input)) {
+  const anonymous = (init.credentials ?? (isRequest(input) ? input.credentials : undefined)) === "omit";
+  if (anonymous || isPublicRead(method, input)) {
     headers.set("x-wallet-address", "");
   }
 
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
-  if (_authTokenGetter && !headers.has("authorization")) {
+  if (!anonymous && _authTokenGetter && !headers.has("authorization")) {
     const token = await _authTokenGetter();
     if (token) {
       headers.set("authorization", `Bearer ${token}`);

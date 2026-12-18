@@ -1,10 +1,10 @@
-import { randomBytes } from "node:crypto";
 import type { RequestHandler } from "express";
 import { and, eq, gt } from "drizzle-orm";
 import { createPublicClient, defineChain, http } from "viem";
 import { db, usersTable, verifiedRegistrationsTable, walletChallengesTable, walletSessionsTable } from "@workspace/db";
 import { COOKIE_NAME, SESSION_SECONDS, CHAIN_ID, tokenHash, normalizeWallet, expectedOrigin, readCookie, challengeUsable, identityMismatch } from "./walletAuthRules";
 import { hasChogNft } from "./chog";
+export { allowAttempt } from "./authAttemptLimiter";
 export { COOKIE_NAME, SESSION_SECONDS, CHALLENGE_MS, CHAIN_ID, tokenHash,
   normalizeWallet, expectedOrigin, challengeMessage, readCookie, addressValid } from "./walletAuthRules";
 
@@ -38,6 +38,7 @@ export async function hasVerifiedRegistration(user: typeof usersTable.$inferSele
 }
 
 export function issueCookie(token: string): string {
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid server-generated session token");
   return `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${SESSION_SECONDS}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
@@ -52,15 +53,13 @@ function isNumericPathId(value: string | undefined): boolean {
 }
 
 function isPublicShareRead(req: Parameters<RequestHandler>[0]): boolean {
-  if (req.method !== "GET") return false;
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (req.path === "/public/daily-drop" || req.path === "/public/sitemap") return true;
   if (req.path === "/badges") return typeof req.query.userId === "string" && isNumericPathId(req.query.userId);
   if (req.path === "/posts") {
-    const authorId = req.query.authorId;
-    const numericId = typeof authorId === "string" && /^[0-9]+$/.test(authorId)
-      ? Number(authorId)
-      : NaN;
-    return Number.isSafeInteger(numericId) && numericId > 0 && numericId <= 2_147_483_647;
+    return true; // The route projects confirmed posts and verifies any personalized view.
   }
+  if (req.path === "/public/featured-creators" || /^\/public\/profiles\/[a-z0-9_]{1,32}$/i.test(req.path)) return true;
   const postCommentsPath = req.path.match(/^\/posts\/([^/]+)\/comments$/);
   const userProfilePath = req.path.match(/^\/users\/([^/]+)$/);
   const creatorPricePath = req.path.match(/^\/subscriptions\/price\/([^/]+)$/);
@@ -72,46 +71,37 @@ function isPublicShareRead(req: Parameters<RequestHandler>[0]): boolean {
   return !!postIdPath && isNumericPathId(postIdPath[1]);
 }
 
-export async function verifyChallenge(walletAddress: `0x${string}`, message: string, signature: `0x${string}`, origin: string): Promise<string | null> {
+export async function verifyChallenge(walletAddress: `0x${string}`, message: string, signature: `0x${string}`, origin: string,
+  sessionToken: string, previousToken: string | null): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/.test(sessionToken)) throw new Error("Invalid server-generated session token");
   const address = normalizeWallet(walletAddress);
   return db.transaction(async (tx) => {
     const [challenge] = await tx.select().from(walletChallengesTable)
       .where(and(eq(walletChallengesTable.message, message), eq(walletChallengesTable.walletAddress, address),
         eq(walletChallengesTable.origin, origin))).for("update");
-    if (!challenge || !challengeUsable(challenge, address, origin, message)) return null;
+    if (!challenge || !challengeUsable(challenge, address, origin, message)) return false;
     // viem's public client supports ERC-1271 smart accounts in addition to EOAs.
     const valid = await publicClient.verifyMessage({ address: walletAddress, message, signature });
-    if (!valid) return null;
+    if (!valid) return false;
     await tx.update(walletChallengesTable).set({ consumedAt: new Date() })
       .where(eq(walletChallengesTable.id, challenge.id));
-    const token = randomBytes(32).toString("hex");
     await tx.insert(walletSessionsTable).values({
-      tokenHash: tokenHash(token), walletAddress: address,
+      tokenHash: tokenHash(sessionToken), walletAddress: address,
       expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000),
     });
-    return token;
+    // Consume the challenge, persist the replacement and revoke the old session
+    // atomically. A database failure must preserve the previous session.
+    if (previousToken) await tx.delete(walletSessionsTable)
+      .where(eq(walletSessionsTable.tokenHash, tokenHash(previousToken)));
+    return true;
   });
-}
-
-// Bounded per-process abuse protection; a shared edge limiter is recommended
-// when running multiple replicas.
-const attempts = new Map<string, { count: number; reset: number }>();
-export function allowAttempt(key: string, limit = 12, now = Date.now()): boolean {
-  if (attempts.size > 10000) for (const [k, v] of attempts) if (v.reset <= now) attempts.delete(k);
-  const previous = attempts.get(key);
-  if (!previous && attempts.size > 10000) return false;
-  if (!previous || previous.reset <= now) {
-    attempts.set(key, { count: 1, reset: now + 60_000 }); return true;
-  }
-  previous.count++;
-  return previous.count <= limit;
 }
 
 export const protectApi: RequestHandler = async (req, res, next) => {
   const supplied = req.headers["x-wallet-address"];
   delete req.headers["x-wallet-address"];
   if (req.method !== "GET" && req.method !== "HEAD" && !expectedOrigin(req)) {
-    res.status(403).json({ error: "Same-origin request required", code: "SAME_ORIGIN_REQUIRED" }); return;
+    res.status(403).json({ error: "Send the request from the same site", code: "SAME_ORIGIN_REQUIRED" }); return;
   }
   let wallet: string | null;
   try {
@@ -145,7 +135,7 @@ export const protectApi: RequestHandler = async (req, res, next) => {
     const [registered] = await db.select().from(usersTable).where(eq(usersTable.walletAddress, wallet));
     if (!registered) { res.status(403).json({ error: "Registration required" }); return; }
     if (!await hasVerifiedRegistration(registered)) {
-      res.status(403).json({ error: "Verified on-chain registration required. Existing accounts require explicit receipt-verified migration." }); return;
+      res.status(403).json({ error: "Verified registration on Monad is required. To move an existing account, we need to verify its registration receipt." }); return;
     }
     if (registered.admissionMethod === "chog") {
       try {

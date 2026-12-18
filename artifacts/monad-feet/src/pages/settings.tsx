@@ -227,7 +227,7 @@ export default function Settings() {
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            This wallet address is your permanent identity on Monad Feet.
+            This wallet address is your permanent identity on MoFeet.
           </p>
         </CardContent>
       </Card>
@@ -350,7 +350,7 @@ export default function Settings() {
                   </Avatar>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{u.name ?? u.username ?? "Unknown"}</p>
-                    <p className="text-xs text-muted-foreground truncate">@{u.username ?? "-"}</p>
+                    {u.username && <p className="text-xs text-muted-foreground truncate">@{u.username}</p>}
                   </div>
                   <Button
                     size="sm"

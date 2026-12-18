@@ -1,7 +1,11 @@
+import { useSlowFlag } from "@/components/LoadingStates";
+
 export function MonadLoading({ signing = false }: { signing?: boolean }) {
+  // Signing waits on the user's wallet; reading waits on the network. Only reads offer a retry.
+  const slow = useSlowFlag(true, signing ? 20000 : 9000);
   return (
     <div className="mf-loading-screen min-h-[100dvh] flex flex-col items-center justify-center gap-6 bg-background text-foreground"
-      role="status" aria-label={signing ? "Confirm in your wallet" : "Loading Monad Feet"} data-testid="status-monad-loading">
+      role="status" aria-live="polite" aria-busy="true" aria-label={signing ? "Waiting for wallet signature" : "Loading MoFeet"} data-phase={signing ? "signing" : "reading"} data-testid="status-monad-loading">
       <style>{`
         .mf-loading-mark { position: relative; width: 108px; height: 108px; }
         .mf-loading-ring { position: absolute; inset: 0; border: 1px solid hsl(var(--primary) / .25); border-radius: 50%; animation: mf-loader-ripple 2.2s ease-out infinite; }
@@ -11,7 +15,8 @@ export function MonadLoading({ signing = false }: { signing?: boolean }) {
         .mf-loading-foot:last-of-type { right: 13px; transform: rotate(15deg); animation-delay: .8s; }
         @keyframes mf-loader-step { 0%, 100% { opacity: .4; margin-top: 4px; } 50% { opacity: 1; margin-top: -4px; } }
         @keyframes mf-loader-ripple { 0% { transform: scale(.8); opacity: .8; } 100% { transform: scale(1.45); opacity: 0; } }
-        @media (prefers-reduced-motion: reduce) { .mf-loading-ring, .mf-loading-foot { animation: none; } }
+        .mf-loading-screen { animation: mf-fade-in .35s ease-out .15s both; }
+        @media (prefers-reduced-motion: reduce) { .mf-loading-ring, .mf-loading-foot, .mf-loading-screen { animation: none; } .mf-loading-ring { opacity: .4; } }
       `}</style>
       <div className="mf-loading-mark" aria-hidden="true">
         <span className="mf-loading-ring" />
@@ -25,8 +30,21 @@ export function MonadLoading({ signing = false }: { signing?: boolean }) {
         ))}
       </div>
       <div className="text-center">
-        <p className="text-2xl font-bold tracking-tight">Monad Feet</p>
-        {signing && <p className="mt-2 text-sm text-muted-foreground">Confirm in your wallet</p>}
+        <p className="text-2xl font-bold tracking-tight">MoFeet</p>
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="text-loading-phase">
+          {signing ? "Confirm the sign-in message in your wallet" : "Checking your wallet session"}
+        </p>
+        {signing && <p className="mt-1 text-xs text-muted-foreground">Signing is free and sends no transaction.</p>}
+      </div>
+      <div className="min-h-[3.5rem] max-w-xs px-6 text-center text-xs text-muted-foreground">
+        {slow && (signing ? (
+          <p className="mf-rise" data-testid="status-slow-signing">Still waiting on your wallet. Open the wallet app to approve or reject the request; MoFeet will not send it again on its own.</p>
+        ) : (
+          <div className="mf-rise space-y-2" data-testid="status-slow-loading">
+            <p>Your wallet connection or session check is taking longer than usual. Reloading will not automatically submit a transaction.</p>
+            <button type="button" onClick={() => window.location.reload()} className="font-medium text-primary underline-offset-2 hover:underline" data-testid="button-retry-session">Reload</button>
+          </div>
+        ))}
       </div>
     </div>
   );

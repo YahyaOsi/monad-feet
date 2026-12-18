@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs><radialGradient id="glow"><stop stop-color="#38245c"/><stop offset="1" stop-color="#151020"/></radialGradient></defs>
+  <rect width="1200" height="630" fill="#151020"/>
+  <circle cx="1030" cy="180" r="460" fill="url(#glow)"/>
+  <rect x="60" y="83" width="240" height="38" rx="19" fill="#38245c"/>
+  <text x="80" y="107" fill="#e1cafa" font-family="DejaVu Sans,sans-serif" font-size="16" font-weight="bold">FOR CRYPTO CREATORS</text>
+  <text x="60" y="292" fill="#faf7f0" font-family="DejaVu Sans,sans-serif" font-size="126" font-weight="bold" letter-spacing="-6">Mo<tspan fill="#bd96ff">Feet</tspan></text>
+  <text x="65" y="375" fill="#faf7f0" font-family="DejaVu Sans,sans-serif" font-size="32" font-weight="bold">For what doesn’t go on the timeline.</text>
+  <text x="65" y="427" fill="#d2c6e0" font-family="DejaVu Sans,sans-serif" font-size="23">Exclusive content for people who support your work.</text>
+  <circle cx="925" cy="292" r="172" fill="#7434df"/>
+  <g fill="#ffb12b" transform="translate(810 172) rotate(-18 50 80) scale(2)">
+    <ellipse cx="38" cy="72" rx="18" ry="31"/><circle cx="15" cy="24" r="9"/>
+    <circle cx="35" cy="14" r="8"/><circle cx="53" cy="23" r="7"/><circle cx="66" cy="37" r="6"/>
+  </g>
+  <g fill="#e1cafa" transform="translate(947 231) rotate(17 40 65) scale(1.55)">
+    <ellipse cx="38" cy="72" rx="18" ry="31"/><circle cx="15" cy="24" r="9"/>
+    <circle cx="35" cy="14" r="8"/><circle cx="53" cy="23" r="7"/><circle cx="66" cy="37" r="6"/>
+  </g>
+</svg>

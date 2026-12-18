@@ -4,6 +4,8 @@ import { db, usersTable, streaksTable, rewardClaimsTable } from "@workspace/db";
 import { dailyBonusTask } from "../lib/dailyBonusRules";
 import { utcDay } from "../reward-rules";
 import { REGISTRY } from "../lib/chainConfig";
+import { recordPointAward } from "../lib/pointAwards";
+import { getActiveTeamBoost, calculateAccountWideBoost, recordTeamBoostRewardEvent } from "../lib/teamBoosts";
 
 const router = Router();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -41,7 +43,19 @@ export async function status(tx: Tx, userId: number, now: Date) {
   const progress = Math.min(task.target, Number(rows.rows[0]?.n ?? 0));
   const [claim] = await tx.select().from(rewardClaimsTable).where(and(
     eq(rewardClaimsTable.userId, uid), eq(rewardClaimsTable.task, "dailyBonus"), eq(rewardClaimsTable.dayKey, dayKey)));
-  return { utcDay: dayKey, nextResetAt: end.toISOString(), task, progress, eligible: progress >= task.target, claimed: !!claim };
+  const teamBoost = await getActiveTeamBoost(tx, uid, now);
+  const breakdown = calculateAccountWideBoost(task.points, teamBoost, now);
+  return {
+    utcDay: dayKey,
+    nextResetAt: end.toISOString(),
+    task: { ...task, points: breakdown.totalPoints },
+    basePoints: breakdown.basePoints,
+    bonusPoints: breakdown.bonusPoints,
+    teamBoosted: breakdown.boosted,
+    progress,
+    eligible: progress >= task.target,
+    claimed: !!claim,
+  };
 }
 
 router.route("/rewards/daily").get(async (req, res) => {
@@ -55,9 +69,31 @@ router.route("/rewards/daily").get(async (req, res) => {
   if (!user) { res.status(401).json({ error: "Sign in to claim your daily task" }); return; }
   const result = await db.transaction(async tx => {
     await tx.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, user.id)).for("update");
-    const current = await status(tx, user.id, new Date());
+    const claimedAt = new Date();
+    const current = await status(tx, user.id, claimedAt);
     if (current.claimed || !current.eligible) return current;
+    const teamBoost = await getActiveTeamBoost(tx, user.id, claimedAt);
     await tx.insert(rewardClaimsTable).values({ userId: user.id, task: "dailyBonus", dayKey: current.utcDay, points: current.task.points, invites: 0 });
+    await recordPointAward(tx, {
+      userId: user.id, source: "daily-bonus", sourceRef: current.utcDay,
+      points: current.basePoints, awardedAt: claimedAt,
+    });
+    if (current.bonusPoints > 0 && teamBoost) {
+      await recordPointAward(tx, {
+        userId: user.id, source: "daily-bonus-team-boost", sourceRef: current.utcDay,
+        points: current.bonusPoints, awardedAt: claimedAt,
+      });
+      await recordTeamBoostRewardEvent(tx, {
+        userId: user.id,
+        campaignKey: teamBoost.campaignKey,
+        source: "daily-bonus",
+        sourceRef: current.utcDay,
+        basePoints: current.basePoints,
+        bonusPoints: current.bonusPoints,
+        totalPoints: current.task.points,
+        metadata: { taskId: current.task.id },
+      });
+    }
     await tx.insert(streaksTable).values({ userId: user.id, totalPoints: current.task.points })
       .onConflictDoUpdate({ target: streaksTable.userId, set: { totalPoints: sql`${streaksTable.totalPoints} + ${current.task.points}` } });
     return { ...current, claimed: true };

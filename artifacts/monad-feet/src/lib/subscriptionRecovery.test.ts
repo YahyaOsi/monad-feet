@@ -52,3 +52,29 @@ test("storage unavailable fails before charging; explicit wallet rejection clear
   await assert.rejects(recoverOrPaySubscription(g.options), /User rejected/);
   assert.equal(g.map.size, 0);
 });
+
+test("confirmed revert permits a new consented attempt, but never reports success", async () => {
+  const f = fixture();
+  const send = f.options.send;
+  f.options.send = async (q, onHash) => {
+    await send(q, onHash);
+    throw Object.assign(new Error("reverted"), { code: "TRANSACTION_REVERTED" });
+  };
+  await assert.rejects(recoverOrPaySubscription(f.options), /reverted/);
+  assert.equal(f.map.size, 0);
+  assert.equal(f.verifications(), 0);
+  f.options.send = send;
+  assert.equal(await recoverOrPaySubscription(f.options), true);
+  assert.equal(f.sends(), 2);
+});
+test("reloaded reverted receipt clears intent, generic server rejection preserves it", async () => {
+  const f = fixture();
+  f.map.set(f.options.key, JSON.stringify({ quote, hash }));
+  f.options.verify = async () => { throw new Error("422 mismatched receipt"); };
+  await assert.rejects(recoverOrPaySubscription(f.options), /mismatched/);
+  assert.equal(f.map.size, 1);
+  f.options.verify = async () => { throw Object.assign(new Error("reverted"), { code: "TRANSACTION_REVERTED" }); };
+  await assert.rejects(recoverOrPaySubscription(f.options), /reverted/);
+  assert.equal(f.map.size, 0);
+  assert.equal(f.sends(), 0);
+});

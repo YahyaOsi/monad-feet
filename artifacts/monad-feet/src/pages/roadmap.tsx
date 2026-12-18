@@ -3,12 +3,13 @@ import { ArrowRight } from "lucide-react";
 import { PublicShell, Reveal, ExternalLink } from "@/components/public/PublicShell";
 import { ROADMAP } from "@/content/publicContent";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { PUBLIC_SEO } from "@/lib/seo";
 import { PROJECT_SOCIALS } from "@/lib/publicSite";
 
 export default function Roadmap() {
   usePageMetadata(
-    "Monad Feet roadmap",
-    "What Monad Feet has shipped, what is live now and what is planned next.",
+    PUBLIC_SEO["/roadmap"].title,
+    PUBLIC_SEO["/roadmap"].description,
   );
   return (
     <PublicShell>

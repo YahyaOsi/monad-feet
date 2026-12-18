@@ -8,6 +8,7 @@ import { utcDay } from "../reward-rules";
 import { REGISTRY } from "../lib/chainConfig";
 import { verifyRewardReceipt, InvalidReceiptError } from "../lib/gameChain";
 import { grantEarlyBetaBadges } from "../lib/earlyBeta";
+import { grantFoundingMemberBadge } from "../lib/foundingMember";
 import { saveVerifiedCheckin } from "../lib/checkinClaims";
 import { recoverLatestCheckin } from "../lib/checkinRecovery";
 
@@ -163,6 +164,7 @@ router.get("/badges", async (req, res): Promise<void> => {
   }
 
   await grantEarlyBetaBadges(user.id);
+  await grantFoundingMemberBadge(user.id);
   const badges = await db
     .select({
       id: badgesTable.id,
@@ -185,8 +187,10 @@ router.get("/badges", async (req, res): Promise<void> => {
       id: b.id,
       userId: b.userId,
       badgeType: b.badgeType,
-      label: b.label,
-      description: b.description,
+      label: b.badgeType === "streak_180" && b.label === "Half-Year Legend" ? "Half Year Legend" : b.label,
+      description: /^streak_\d+$/.test(b.badgeType)
+        ? b.description?.replace(/^(\d+)-day check-in streak$/, "Check in $1 days in a row") ?? null
+        : b.description,
       creatorId: b.creatorId,
       creatorName: b.creatorName,
       earnedAt: b.earnedAt,

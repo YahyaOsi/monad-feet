@@ -21,6 +21,8 @@ import {
 import { logger } from "./lib/logger";
 import { notifyUser } from "./presence";
 import { nanoid } from "nanoid";
+import { recordPointAward } from "./lib/pointAwards";
+import { getActiveTeamBoost, calculateAccountWideBoost, recordTeamBoostRewardEvent } from "./lib/teamBoosts";
 
 // ── Invite code award helper ─────────────────────────────────────
 
@@ -51,12 +53,12 @@ const LIKES_MILESTONES: MilestoneDef[] = [
 ];
 
 const STREAK_MILESTONES: MilestoneDef[] = [
-  { count: 3,  type: "streak_3",  label: "On a Roll",       description: "3-day check-in streak",      emoji: "🔥" },
-  { count: 7,  type: "streak_7",  label: "Week Warrior",    description: "7-day check-in streak",      emoji: "🎯" },
-  { count: 14, type: "streak_14", label: "Fortnight Force", description: "14-day check-in streak",     emoji: "💪" },
-  { count: 30, type: "streak_30", label: "Monthly Master",  description: "30-day check-in streak",     emoji: "👑" },
-  { count: 90, type: "streak_90", label: "Seasoned Regular", description: "90-day check-in streak", emoji: "💎" },
-  { count: 180, type: "streak_180", label: "Half-Year Legend", description: "180-day check-in streak", emoji: "🏅" },
+  { count: 3,  type: "streak_3",  label: "On a Roll",       description: "Check in 3 days in a row",      emoji: "🔥" },
+  { count: 7,  type: "streak_7",  label: "Week Warrior",    description: "Check in 7 days in a row",      emoji: "🎯" },
+  { count: 14, type: "streak_14", label: "Fortnight Force", description: "Check in 14 days in a row",     emoji: "💪" },
+  { count: 30, type: "streak_30", label: "Monthly Master",  description: "Check in 30 days in a row",     emoji: "👑" },
+  { count: 90, type: "streak_90", label: "Seasoned Regular", description: "Check in 90 days in a row", emoji: "💎" },
+  { count: 180, type: "streak_180", label: "Half Year Legend", description: "Check in 180 days in a row", emoji: "🏅" },
 ];
 
 const SUBSCRIBER_MILESTONES: MilestoneDef[] = [
@@ -78,9 +80,9 @@ type InviteAwardDef = {
 };
 
 const INVITE_AWARDS: InviteAwardDef[] = [
-  { stat: "streak", count: 2, type: "icm_streak_2", codes: 1, points: 10, reason: "2-day check-in streak" },
-  { stat: "streak", count: 5, type: "icm_streak_5", codes: 1, points: 50, reason: "5-day check-in streak" },
-  { stat: "streak", count: 7, type: "icm_streak_7_v2", codes: 2, points: 100, reason: "7-day check-in streak" },
+  { stat: "streak", count: 2, type: "icm_streak_2", codes: 1, points: 10, reason: "checking in 2 days in a row" },
+  { stat: "streak", count: 5, type: "icm_streak_5", codes: 1, points: 50, reason: "checking in 5 days in a row" },
+  { stat: "streak", count: 7, type: "icm_streak_7_v2", codes: 2, points: 100, reason: "checking in 7 days in a row" },
   { stat: "posts", count: 5, type: "icm_posts_5", codes: 1, points: 10, reason: "publishing 5 posts" },
   { stat: "posts", count: 10, type: "icm_posts_10_v2", codes: 1, points: 10, reason: "publishing 10 posts" },
 ];
@@ -171,7 +173,10 @@ export async function checkMilestones(userId: number): Promise<void> {
     if (toAward.length === 0 && inviteAwards.length === 0) return { toAward, inviteAwards };
 
     // Marker, codes and points commit or roll back as one unit.
+    const awardedAt = new Date();
+    const teamBoost = inviteAwards.length > 0 ? await getActiveTeamBoost(tx, userId, awardedAt) : null;
     for (const award of inviteAwards) {
+      const breakdown = calculateAccountWideBoost(award.points, teamBoost, awardedAt);
       // Insert a hidden marker badge so we never double-award
       await tx.insert(badgesTable).values({
         userId,
@@ -182,7 +187,25 @@ export async function checkMilestones(userId: number): Promise<void> {
       await tx.insert(inviteCodesTable).values(Array.from({ length: award.codes }, () => ({
         code: nanoid(10).toUpperCase(), ownerId: userId,
       })));
-       await tx.execute(sql`UPDATE streaks SET total_points = total_points + ${award.points} WHERE user_id = ${userId}`);
+      await tx.execute(sql`UPDATE streaks SET total_points = total_points + ${breakdown.totalPoints} WHERE user_id = ${userId}`);
+      await recordPointAward(tx, {
+        userId, source: "milestone", sourceRef: `${userId}:${award.type}`, points: breakdown.basePoints, awardedAt,
+      });
+      if (breakdown.bonusPoints > 0 && teamBoost) {
+        await recordPointAward(tx, {
+          userId, source: "milestone-team-boost", sourceRef: `${userId}:${award.type}`, points: breakdown.bonusPoints, awardedAt,
+        });
+        await recordTeamBoostRewardEvent(tx, {
+          userId,
+          campaignKey: teamBoost.campaignKey,
+          source: "milestone",
+          sourceRef: `${userId}:${award.type}`,
+          basePoints: breakdown.basePoints,
+          bonusPoints: breakdown.bonusPoints,
+          totalPoints: breakdown.totalPoints,
+          metadata: { badgeType: award.type },
+        });
+      }
       if (badgesEnabled) {
         await tx.insert(notificationsTable).values({
           userId,

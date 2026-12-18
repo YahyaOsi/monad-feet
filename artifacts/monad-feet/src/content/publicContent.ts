@@ -12,7 +12,8 @@ export const DOC_SECTIONS: DocSection[] = [
     id: "overview",
     title: "Overview",
     paras: [
-      "Monad Feet is a social and creator platform on Monad Mainnet. Members use a wallet to build a profile, share photos, discover creators, subscribe in MON and earn points through daily participation.",
+      "MoFeet is where creators share what doesn’t go on the timeline. Members can become creators from day one, share public or exclusive content, receive MON from subscribers and earn activity points. Network transactions and MON payments use Monad Mainnet.",
+      "The current app uses Monad Mainnet, chain ID 143, and the native currency MON. It is not a testnet app. Testnet MON and faucet tokens are not used. Connecting a wallet and signing in cost no gas; registration, publishing and other on chain activities require real MON for gas.",
       "The platform brings familiar social features together with verified wallet activity. Key transactions have a public record, while photos, messages and everyday app data use the platform services.",
     ],
   },
@@ -21,7 +22,8 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "Getting in",
     paras: [
       "Join with an unused invite code or a CHOG Genesis NFT in your connected wallet. CHOG ownership is verified on Monad Mainnet against 0xc96d31f8626c6d03fae5dcd3d61e3fb9f4a73763. Registration still requires a successful wallet transaction and network gas.",
-      "CHOG and Monad Feet are separate collections. Accounts admitted through CHOG must keep a CHOG NFT in their admission wallet. Ownership and the ChogNFT holder badge are rechecked, including for existing members. Invited accounts do not lose membership when they transfer an NFT. Monad Feet NFT access is not available; the mint is coming soon.",
+      "If you do not hold a CHOG Genesis NFT, you need an unused invite code. Ask the official X account @mofeetapp at https://x.com/mofeetapp for an invite. Requesting a code is not the same as being admitted; registration must still be completed.",
+      "CHOG and MoFeet are separate collections. Accounts admitted through CHOG must keep a CHOG NFT in their admission wallet. Ownership and the ChogNFT holder badge are rechecked, including for existing members. Invited accounts do not lose membership when they transfer an NFT. MoFeet NFT access is not available; the mint is coming soon.",
     ],
   },
   {
@@ -29,7 +31,7 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "Invite codes",
     paras: [
       "Each invite code admits one new member. You can find your earned codes in your wallet page and share an unused code with a friend. A code is consumed when the new member completes registration, not when it is copied.",
-      "Invites can come from the Monad Feet team and eligible rewards inside the app. Social tasks on X award points, not invite codes.",
+      "Invites can come from the project, existing members and eligible rewards inside the app. Ask @mofeetapp on X at https://x.com/mofeetapp if you need an invite. Social tasks on X award points, not invite codes.",
     ],
   },
   {
@@ -77,7 +79,8 @@ export const DOC_SECTIONS: DocSection[] = [
     id: "subscriptions",
     title: "Subscriptions",
     paras: [
-      "Paid subscriptions are live. Creators choose a monthly price in MON, and fans subscribe to enjoy exclusive content for 30 days.",
+      "Paid creator subscriptions are live on Monad Mainnet. Every member can become a creator from day one after completing registration: set a monthly subscription price on your profile and publish exclusive photo content. No follower count milestone is required to start.",
+      "Creators can receive MON from people who subscribe to their exclusive content. Each paid subscription lasts 30 days. Income depends on actual subscribers and is not guaranteed; points are separate from MON earnings.",
       "An active subscription shows its remaining access time instead of another subscribe button. Once it expires, the option becomes available again for renewal. Each subscription payment is a wallet transaction.",
       "Creators may also allow subscriber only direct messages. This is optional and set by each creator.",
       "The Private Feed collects the paid posts from the creators you subscribe to in one place.",
@@ -137,14 +140,14 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "Badges and weekly stats",
     paras: [
       "Beta ended on October 10 2026. The Early Beta User badge recognises accounts registered before October 10 2026 at 00:00 UTC. Eligible members keep it; later accounts cannot earn it. Current CHOG Genesis holders receive the ChogNFT holder badge after an ownership check.",
-      "Your weekly summary highlights recent activity. Share it to X with the project account @MonadFeet to celebrate your progress and help others discover the community.",
+      "Your weekly summary highlights recent activity. Share it to X with the project account @mofeetapp to celebrate your progress and help others discover the community.",
     ],
   },
   {
     id: "nft",
-    title: "Monad Feet NFT",
+    title: "MoFeet NFT",
     paras: [
-      "The Monad Feet NFT collection is planned as a membership key with future ecosystem benefits. An OpenSea mainnet launch is planned for October 2026. A verified contract and official mint link will be announced through the project channels.",
+      "MoFeet NFT minting is coming soon. The collection is planned as a membership key with future ecosystem benefits. A verified contract, mint date and official mint link will be announced through the project channels; no date automatically enables access.",
       "Following issues with the previous Scatter mint, earlier holders are planned to receive their matching NFTs through a free airdrop. Use the original collection details and NFT ID on MonadVision to inspect previous reveal metadata.",
       "NFT point boosts are planned, not active rewards. The tiers below describe the announced design. Exact amounts for Rare and Legendary have not been published.",
     ],
@@ -154,7 +157,7 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: "Rare", d: "Planned app access and a medium point boost." },
       { t: "Epic", d: "Planned app access and a 3 percent point boost." },
       { t: "Legendary", d: "Planned app access and the maximum point boost." },
-      { t: "CHOG access", d: "CHOG is a separate collection with verified admission without an invite on Monad Mainnet. Hold it in the admission wallet to retain NFT based access. Monad Feet rarity boosts do not apply to CHOG." },
+      { t: "CHOG access", d: "CHOG is a separate collection with verified admission without an invite on Monad Mainnet. Hold it in the admission wallet to retain NFT based access. MoFeet rarity boosts do not apply to CHOG." },
     ],
   },
   {
@@ -171,15 +174,15 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "How it is built",
     paras: [
       "On chain: selected registrations, post proofs, payments and check ins. Off chain: photos, messages, profiles and other app data.",
-      "This split keeps everyday use fast and affordable while giving key actions a public record. It also means some data depends on the Monad Feet servers.",
+      "This split keeps everyday use fast and affordable while giving key actions a public record. It also means some data depends on the MoFeet servers.",
     ],
   },
   {
     id: "safety",
     title: "Wallet safety",
-    paras: ["Monad Feet uses wallet connections, sign in messages and transaction approvals. Read each request in your wallet before accepting it."],
+    paras: ["MoFeet uses wallet connections, sign in messages and transaction approvals. Read each request in your wallet before accepting it."],
     items: [
-      { t: "Never share keys", d: "No one from Monad Feet will ask for your seed phrase or private key. Do not enter them anywhere." },
+      { t: "Never share keys", d: "No one from MoFeet will ask for your seed phrase or private key. Do not enter them anywhere." },
       { t: "Check each prompt", d: "Read the network, the amount and the address before approving. Reject anything unexpected." },
       { t: "Use official links", d: "Only trust links published on the official X and Telegram accounts." },
       { t: "Invite codes", d: "Share an invite code only with people you know. Each code gives access to the community." },
@@ -211,8 +214,13 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "FAQ",
     paras: [],
     items: [
+      { t: "Is MoFeet live on mainnet or testnet?", d: "MoFeet is live on Monad Mainnet, chain ID 143. Its current app uses real MON, not testnet tokens. Older references to testnet mints describe historical community experiments, not today's app." },
+      { t: "Do I need a MON faucet?", d: "No. A testnet faucet is not part of joining or using the current MoFeet app. Wallet connection and sign in are free; on chain registration and activity require real MON for network gas." },
+      { t: "Can I become a creator from day one?", d: "Yes. Once you complete registration, you can set a monthly MON subscription price and publish exclusive content immediately. Creators can receive MON from subscribers; no income is guaranteed." },
+      { t: "How do I earn activity points?", d: "Participate in daily check ins, rotating bonus tasks, eligible foot spa purchases and social tasks. Streaks, badges, leaderboards and weekly stats track participation. Points are not MON and have no fixed cash value or token exchange rate." },
+      { t: "How do I get an invite?", d: "Ask @mofeetapp on X at https://x.com/mofeetapp, or obtain an unused code from an existing member. Verified CHOG Genesis holders can join without an invite; other new members need a valid unused code." },
       { t: "Do I need an NFT to join?", d: "No. An unused invite is an independent admission route. Current CHOG Genesis holders can also join without an invite after verified ownership checks." },
-      { t: "Is the CHOG NFT the same as the Monad Feet NFT?", d: "No. CHOG Genesis access is available. Monad Feet NFT access is not available yet and its mint is coming soon." },
+      { t: "Is the CHOG NFT the same as the MoFeet NFT?", d: "No. CHOG Genesis access is available. MoFeet NFT access is not available yet and its mint is coming soon." },
       { t: "Are points worth money?", d: "No. Points have no fixed cash value and no token exchange rate." },
       { t: "Are X tasks verified?", d: "No. They are self reported and give points only." },
       { t: "Can I buy a token?", d: "No token sale is open. MFEET is a plan, and details will be announced later." },
@@ -227,9 +235,9 @@ export const ROADMAP: RoadmapStage[] = [
     id: "testnet",
     status: "Completed",
     when: "May 2025 to November 2025",
-    title: "Testnet mints and reveals",
+    title: "Historical collection experiments before launch",
     points: [
-      "Testnet mints and reveals were run for the community.",
+      "Historical NFT mints and reveals took place on testnet before the app launch. This is a past milestone, not the network used by today's app. MoFeet is now live on Monad Mainnet.",
       "Community edition cards were shared on X.",
       "The first ideas for an app and a token were drafted.",
     ],
@@ -240,11 +248,11 @@ export const ROADMAP: RoadmapStage[] = [
     when: "October 2026",
     title: "Mainnet app is live",
     points: [
-      "Wallet profiles and invite code admission bring the community onto Monad Mainnet.",
+      "The app is live on Monad Mainnet, chain ID 143. Wallet profiles use invite admission or verified CHOG Genesis ownership. No testnet faucet is required.",
       "Beta ended on October 10 2026. Eligible existing members keep their Early Beta User badge; new registrations do not receive it.",
       "Public and exclusive publishing require verified successful Monad transactions. App post deletion is disabled for everyone.",
       "Photo posts, public share links and nested replies support community conversations.",
-      "Creators offer 30 day MON subscriptions, exclusive posts and optional subscriber messaging.",
+      "Members can become creators from day one and receive MON through 30 day subscriptions, exclusive posts and optional subscriber messaging.",
       "Daily check ins, rotating bonus tasks and the foot spa reward participation.",
       "Discover, search, trending posts and clickable notifications help members stay connected.",
       "Leaderboards, profile badges and weekly stats highlight community progress.",
@@ -253,10 +261,10 @@ export const ROADMAP: RoadmapStage[] = [
   {
     id: "opensea",
     status: "Planned",
-    when: "October 2026",
+    when: "Coming soon",
     title: "OpenSea collection launch",
     points: [
-      "A Monad Feet collection is planned for OpenSea. No contract or mint link has been published yet.",
+      "A MoFeet collection is planned for OpenSea. No contract or mint link has been published yet.",
       "Previous reveal metadata can be checked on MonadVision using the original collection details and NFT ID.",
       "Holders of a previous Scatter mint are planned to receive a matching NFT as a free airdrop.",
       "Planned rarity tiers: common gives access, uncommon gives a 2 percent points boost, rare gives a medium boost, epic gives 3 percent and legendary gives the maximum boost. Rare and legendary amounts are not set yet.",
@@ -271,7 +279,7 @@ export const ROADMAP: RoadmapStage[] = [
     points: [
       "CHOG Genesis holders can join without an invite after live Monad ownership verification and signed registration.",
       "New and existing current holders receive the ChogNFT holder badge. Accounts admitted through an NFT retain access while the NFT is in their admission wallet.",
-      "Monad Feet NFT admission is not available yet. The mint is coming soon; a date alone will not enable access.",
+      "MoFeet NFT admission is not available yet. The mint is coming soon; a date alone will not enable access.",
     ],
   },
   {

@@ -7,6 +7,7 @@ import {
   notificationPreferencesTable,
 } from "@workspace/db";
 import { buildNotificationQueries } from "../lib/notificationQueries";
+import { ensureDecemberCampaignDistributed } from "../lib/decemberCampaign";
 
 const router: IRouter = Router();
 
@@ -44,10 +45,11 @@ async function ensurePrefs(userId: number) {
 
 router.get("/notifications", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
+  await ensureDecemberCampaignDistributed();
   const prefs = await ensurePrefs(user.id);
 
   const queries = buildNotificationQueries(db, user.id, prefs);
@@ -67,7 +69,7 @@ router.get("/notifications", async (req, res): Promise<void> => {
 
 router.post("/notifications/:notifId/read", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -89,7 +91,7 @@ router.post("/notifications/:notifId/read", async (req, res): Promise<void> => {
 
 router.post("/notifications/read-all", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -103,7 +105,7 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
 
 router.get("/notifications/preferences", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -118,7 +120,7 @@ router.get("/notifications/preferences", async (req, res): Promise<void> => {
 
 router.put("/notifications/preferences", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 

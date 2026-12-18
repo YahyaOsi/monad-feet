@@ -17,7 +17,7 @@ router.get("/auth/session", async (req, res) => {
 
 router.post("/auth/challenge", async (req, res) => {
   const origin = expectedOrigin(req);
-  if (!origin) { res.status(403).json({ error: "Same-origin request required" }); return; }
+  if (!origin) { res.status(403).json({ error: "Send the request from the same site" }); return; }
   const address = req.body?.walletAddress;
   if (!addressValid(address)) { res.status(400).json({ error: "Invalid wallet address" }); return; }
   const normalized = normalizeWallet(address);
@@ -41,22 +41,24 @@ router.post("/auth/challenge", async (req, res) => {
 
 router.post("/auth/verify", async (req, res) => {
   const origin = expectedOrigin(req);
-  if (!origin) { res.status(403).json({ error: "Same-origin request required" }); return; }
+  if (!origin) { res.status(403).json({ error: "Send the request from the same site" }); return; }
   if (!allowAttempt(`verify-ip:${req.ip}`, 100)) { res.status(429).json({ error: "Too many attempts" }); return; }
   const { walletAddress, message, signature } = req.body ?? {};
   if (!addressValid(walletAddress) || typeof message !== "string" || message.length > 1000 ||
       typeof signature !== "string" || !/^0x(?:[0-9a-fA-F]{2})+$/.test(signature) || signature.length > 8194) {
     res.status(400).json({ error: "Invalid signature request" }); return;
   }
-  let token: string | null;
+  // This value is generated locally, never derived from a request or an old cookie.
+  // It is only issued after successful signature verification and atomic rotation.
+  const token = randomBytes(32).toString("hex");
+  let verified: boolean;
   try {
-    token = await verifyChallenge(walletAddress, message, signature as `0x${string}`, origin);
+    verified = await verifyChallenge(walletAddress, message, signature as `0x${string}`, origin,
+      token, readCookie(req.headers.cookie));
   } catch {
     res.status(503).json({ error: "Wallet verification unavailable; please retry" }); return;
   }
-  if (!token) { res.status(401).json({ error: "Challenge expired, replayed or signature invalid" }); return; }
-  const previous = readCookie(req.headers.cookie);
-  if (previous) await db.delete(walletSessionsTable).where(eq(walletSessionsTable.tokenHash, tokenHash(previous)));
+  if (!verified) { res.status(401).json({ error: "Challenge expired, replayed or signature invalid" }); return; }
   res.setHeader("Set-Cookie", issueCookie(token));
   res.json({ walletAddress: normalizeWallet(walletAddress) });
 });

@@ -1,0 +1,96 @@
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+  --button-outline: rgba(0, 0, 0, .10);
+  --badge-outline: rgba(0, 0, 0, .05);
+  --opaque-button-border-intensity: -8;
+  --elevate-1: rgba(0, 0, 0, .03);
+  --elevate-2: rgba(0, 0, 0, .08);
+  --background: 262 40% 98.5%;
+  --foreground: 263 35% 16%;
+  --border: 263 28% 89%;
+  --card: 260 60% 99.5%;
+  --card-foreground: 263 35% 16%;
+  --card-border: 263 28% 89%;
+  --sidebar: 262 36% 96.5%;
+  --sidebar-foreground: 263 30% 20%;
+  --sidebar-border: 263 28% 89%;
+  --sidebar-primary: 263 68% 58%;
+  --sidebar-primary-foreground: 260 60% 99%;
+  --sidebar-accent: 263 36% 92%;
+  --sidebar-accent-foreground: 263 35% 18%;
+  --sidebar-ring: 263 68% 58%;
+  --popover: 260 60% 99.5%;
+  --popover-foreground: 263 35% 16%;
+  --popover-border: 263 28% 89%;
+  --primary: 263 68% 58%;
+  --primary-foreground: 260 60% 99%;
+  --secondary: 263 36% 94%;
+  --secondary-foreground: 263 35% 22%;
+  --muted: 263 30% 95%;
+  --muted-foreground: 263 14% 44%;
+  --accent: 36 95% 90%;
+  --accent-foreground: 28 70% 26%;
+  --destructive: 356 72% 52%;
+  --destructive-foreground: 0 0% 99%;
+  --input: 263 26% 84%;
+  --ring: 263 68% 58%;
+  --chart-1: 263 60% 60%;
+  --chart-2: 36 90% 58%;
+  --chart-3: 245 55% 66%;
+  --chart-4: 320 50% 64%;
+  --chart-5: 170 45% 45%;
+  --app-font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --app-font-serif: Georgia, serif;
+  --app-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius: .75rem;
+  --spacing: .25rem;
+}
+
+.dark {
+  --button-outline: rgba(255, 255, 255, .10);
+  --badge-outline: rgba(255, 255, 255, .05);
+  --opaque-button-border-intensity: 9;
+  --elevate-1: rgba(255, 255, 255, .04);
+  --elevate-2: rgba(255, 255, 255, .09);
+  --background: 262 30% 7%;
+  --foreground: 262 30% 94%;
+  --border: 262 20% 18%;
+  --card: 262 28% 10%;
+  --card-foreground: 262 30% 94%;
+  --card-border: 262 20% 18%;
+  --sidebar: 262 30% 8.5%;
+  --sidebar-foreground: 262 22% 86%;
+  --sidebar-border: 262 20% 16%;
+  --sidebar-primary: 263 80% 70%;
+  --sidebar-primary-foreground: 262 40% 8%;
+  --sidebar-accent: 262 22% 15%;
+  --sidebar-accent-foreground: 262 30% 94%;
+  --sidebar-ring: 263 80% 70%;
+  --popover: 262 28% 11%;
+  --popover-foreground: 262 30% 94%;
+  --popover-border: 262 20% 20%;
+  --primary: 263 80% 70%;
+  --primary-foreground: 262 40% 8%;
+  --secondary: 262 22% 16%;
+  --secondary-foreground: 262 30% 90%;
+  --muted: 262 20% 14%;
+  --muted-foreground: 262 12% 64%;
+  --accent: 34 60% 20%;
+  --accent-foreground: 38 90% 80%;
+  --destructive: 356 70% 58%;
+  --destructive-foreground: 0 0% 98%;
+  --input: 262 18% 26%;
+  --ring: 263 80% 70%;
+  --chart-1: 263 75% 70%;
+  --chart-2: 36 90% 62%;
+  --chart-3: 245 60% 72%;
+  --chart-4: 320 55% 68%;
+  --chart-5: 170 45% 52%;
+}
+
+.dark,
+.dark body {
+  color-scheme: dark;
+  font-family: var(--app-font-sans);
+}

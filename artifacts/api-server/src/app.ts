@@ -7,6 +7,13 @@ import { privateResponses } from "./lib/contentPrivacy";
 import { requestCapacity } from "./lib/requestCapacity";
 
 const app: Express = express();
+app.disable("x-powered-by");
+app.use("/api", (_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  next();
+});
 
 app.use(
   pinoHttp({
@@ -31,15 +38,14 @@ app.use(
 app.get(["/api", "/api/healthz"], (_req, res) => { res.json({ status: "ok" }); });
 app.use("/api/posts/recover", requestCapacity(4));
 app.use("/api", requestCapacity());
-// Browser same-origin clients do not need permissive cross-origin access.
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
 app.use("/api", (_req, res, next) => {
   // Include authentication failures in the no-cache policy.
   res.setHeader("Cache-Control", "private, no-store");
   res.vary("Cookie");
   next();
-}, protectApi, privateResponses, router);
+},
+// Browser same-origin clients do not need permissive cross-origin access.
+express.json(), express.urlencoded({ extended: true }),
+protectApi, privateResponses, router);
 
 export default app;

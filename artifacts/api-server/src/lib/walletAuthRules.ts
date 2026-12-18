@@ -24,7 +24,7 @@ export function expectedOrigin(req: { headers: Record<string, unknown> }): strin
 }
 
 export function challengeMessage(address: string, origin: string, nonce: string, issued: Date, expires: Date): string {
-  return `Monad Feet wallet sign-in\nDomain: ${new URL(origin).host}\nURI: ${origin}\nChain ID: ${CHAIN_ID}\nAddress: ${address}\nNonce: ${nonce}\nIssued At: ${issued.toISOString()}\nExpiration Time: ${expires.toISOString()}`;
+  return `Sign in to MoFeet with your wallet\nDomain: ${new URL(origin).host}\nURI: ${origin}\nChain ID: ${CHAIN_ID}\nAddress: ${address}\nNonce: ${nonce}\nIssued At: ${issued.toISOString()}\nExpiration Time: ${expires.toISOString()}`;
 }
 
 export function challengeUsable(challenge: {

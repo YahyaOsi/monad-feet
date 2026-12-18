@@ -7,11 +7,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 
 const TASKS = [
-  { id: "follow", title: "Follow @MonadFeet", href: "https://x.com/intent/follow?screen_name=MonadFeet" },
-  { id: "like", title: "Like a @MonadFeet post", href: "https://x.com/MonadFeet" },
-  { id: "comment", title: "Comment on a @MonadFeet post", href: "https://x.com/MonadFeet" },
-  { id: "notifications", title: "Turn on @MonadFeet notifications", href: "https://x.com/MonadFeet" },
-  { id: "post_x", title: "Write a post about @MonadFeet", href: "https://x.com/intent/tweet?text=" + encodeURIComponent("I'm earning rewards and building my streak with @MonadFeet! 👣") },
+  { id: "follow", title: "Follow @mofeetapp", href: "https://x.com/intent/follow?screen_name=mofeetapp" },
+  { id: "like", title: "Like a @mofeetapp post", href: "https://x.com/mofeetapp" },
+  { id: "comment", title: "Comment on a @mofeetapp post", href: "https://x.com/mofeetapp" },
+  { id: "notifications", title: "Turn on @mofeetapp notifications", href: "https://x.com/mofeetapp" },
+  { id: "post_x", title: "Write a post about @mofeetapp", href: "https://x.com/intent/tweet?text=" + encodeURIComponent("I'm earning rewards and building my streak with @mofeetapp.") },
 ] as const;
 
 export function XCommunityTasks() {

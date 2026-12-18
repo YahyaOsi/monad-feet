@@ -7,6 +7,8 @@ import { pool } from "@workspace/db";
 import { bootstrapInvite } from "./lib/bootstrapInvite";
 import { grantEarlyBetaBadges } from "./lib/earlyBeta";
 import { ensurePublicationSchema } from "./lib/publicationSchema";
+import { ensureConfiguredTeamBoostsActivated } from "./lib/teamBoosts";
+import { ensureDecemberCampaignDistributed } from "./lib/decemberCampaign";
 
 const rawPort = process.env["PORT"];
 
@@ -34,13 +36,21 @@ async function start() {
     logger.info({ port }, "Server listening");
     // Autoscale health must not wait on database maintenance or digest reports.
     const maintenance = setTimeout(() => {
-      void grantEarlyBetaBadges().catch(error => logger.error({ error }, "Early beta maintenance failed"));
-      void scheduleWeeklyDigest().catch(error => logger.error({ error }, "Digest scheduling failed"));
+      void grantEarlyBetaBadges().catch(err => logger.error({ err }, "Early beta maintenance failed"));
+      void scheduleWeeklyDigest().catch(err => logger.error({ err }, "Digest scheduling failed"));
+      void ensureConfiguredTeamBoostsActivated().catch(err => logger.error({ err }, "Team boost activation failed"));
+      void ensureDecemberCampaignDistributed().catch(err => logger.error({ err }, "December campaign distribution failed"));
       if (process.env.NODE_ENV === "production") {
-        void bootstrapInvite(pool).catch(error => logger.error({ error }, "Invitation bootstrap failed"));
+        void bootstrapInvite(pool).catch(err => logger.error({ err }, "Invitation bootstrap failed"));
       }
     }, 5_000);
     maintenance.unref();
+    // Retry once after cold-start DB pools finish warming up.
+    const boostRetry = setTimeout(() => {
+      void ensureConfiguredTeamBoostsActivated().catch(err => logger.error({ err }, "Team boost retry failed"));
+      void ensureDecemberCampaignDistributed().catch(err => logger.error({ err }, "December campaign retry failed"));
+    }, 20_000);
+    boostRetry.unref();
   });
 }
 

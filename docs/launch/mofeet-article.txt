@@ -1,0 +1,47 @@
+MoFeet is where creators share what doesn’t go on the timeline
+
+For creators on Monad
+
+Some work belongs in public. Some is for the people who choose to support you. MoFeet gives creators both: public profiles and photo posts, plus exclusive posts for active subscribers.
+
+If you knew us as Monad Feet, MoFeet is our next step. We are still building on Monad. Our focus is clearer now: help creators share their work, grow a community, and receive support from subscribers.
+
+Browse before you join
+
+You can explore public profiles and posts without connecting a wallet. Start at https://mofeet.app/feed or learn how creator subscriptions work at https://mofeet.app/creators.
+
+Public links show public content. They do not unlock exclusive posts or private messages. A creator can share a public preview while keeping subscriber content inside the app.
+
+Create from day one
+
+Every registered member can become a creator after completing registration. There is no follower count milestone. Creators can set a monthly price in MON, share public photos, and publish exclusive photos for active subscribers.
+
+Subscriptions run for 30 days. Earnings depend on people choosing to subscribe. There is no guaranteed audience or income.
+
+Our former 55 percent creator program ended on October 28, 2026. It is not an active offer and is separate from the subscriptions available in the app today.
+
+Membership and network fees
+
+Public browsing is open. Membership is not. New members need either an unused invite code or verified CHOG Genesis ownership, followed by successful wallet registration. CHOG access requires a current ownership check. An NFT holder still has to complete registration.
+
+Connecting a compatible wallet and signing in do not cost gas. Registration and other on chain actions require MON for network gas. Read each wallet prompt before approving it.
+
+Points and planned mint
+
+Points track participation in the app. They are not MON, have no fixed cash value, and do not have a guaranteed token exchange rate.
+
+The MoFeet collection is planned, but minting is not open. No date or price is announced here. A member can earn a GTD eligibility spot after completing the five verified checklist tasks: verified membership, check ins on two different UTC days, one confirmed public post, one confirmed exclusive post, and one verified signup through their invite code. The eligibility card is not an NFT that has already been minted or received. Submitting a mint wallet choice is permanent.
+
+Share carefully
+
+Publication proofs and confirmed likes are recorded on Monad. Photos, captions, messages, and everyday app data use platform services. Published posts and confirmed likes cannot be deleted through the app. Review a post before confirming it.
+
+An invitation to explore
+
+You do not need to connect a wallet to see the public side of MoFeet. Browse first. If the product fits what you want to create, read the membership requirements and decide whether to join.
+
+We want MoFeet to be useful to creators and their communities. Tell us what you would make here, what is unclear, and what would help you decide whether to join.
+
+Explore public posts at https://mofeet.app/feed
+
+Read about creating at https://mofeet.app/creators

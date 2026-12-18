@@ -1,33 +1,33 @@
-# Monad Feet
+# MoFeet
 
-**A wallet-based social and creator community on Monad.**
+**MoFeet is where creators share what doesn’t go on the timeline.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 
-Monad Feet brings social posts, creator subscriptions, subscriber content,
-messaging, notifications, and community activities into one web app. This
+MoFeet gives crypto creators a place to share public previews and subscriber-only
+posts and photos. Monad Mainnet powers network transactions and MON payments. This
 repository contains the React frontend, Express API, shared database and API
 packages, and Solidity contract source.
 
-Built by Monad Feet's solo founder/developer. Original project code is available
+Built by MoFeet's solo founder/developer. Original project code is available
 under the [MIT License](LICENSE). See [third-party attribution](THIRD_PARTY_NOTICES.md)
 for libraries, adapted components, fonts, and licensing qualifications.
 
-**Start here:** [Live app](https://monadfeet.social) ·
+**Start here:** [Live app](https://mofeet.app) ·
 [Three-minute walkthrough](docs/DEMO.md) · [Setup](#install) ·
 [Architecture](docs/ARCHITECTURE.md) · [Reviewer guide](docs/BUILD-WINDOW.md) ·
 [Verification](docs/VERIFICATION.md) · [CI setup](docs/CI.md) ·
 [License](LICENSE) · [Attribution](THIRD_PARTY_NOTICES.md)
 
-![Monad Feet public landing page in the development preview](docs/images/landing.jpg)
+![MoFeet public landing page in the development preview](docs/images/landing.jpg)
 
 *Current signed-out development-preview screenshot. This is not a historical
 hackathon snapshot or evidence of authenticated/payment behavior.*
 
-## Why Monad Feet
+## Why MoFeet
 
 Creators and communities need more than a feed: they need a way to publish,
-support each other, and return to a shared space. Monad Feet combines those
+support each other, and return to a shared space. MoFeet combines those
 flows in a wallet-based product, rather than treating subscriptions, identity,
 and community activity as unrelated tools.
 
@@ -55,7 +55,7 @@ confirmation; this is not an independent security audit. Post text and media
 are stored off chain: on-chain publication evidence does not mean the entire
 app or its content is on chain. App points are not tokens or cash.
 
-The planned Monad Feet NFT collection and token are not released features.
+The planned MoFeet NFT collection and token are not released features.
 Do not infer eligibility, token allocation, or monetary value from points.
 
 ## Architecture
@@ -85,6 +85,12 @@ authorization are enforced by the API, not just hidden interface controls.
 - `docs/`: chain verification notes and launch limitations
 
 ## Install
+
+The public GitHub checkout was checked on November 18, 2026. Its older lockfile
+was blocked by the package firewall for `proxy-addr@2.0.7`. The newer workspace
+source passed a separate fresh installation; it has not been synchronized to
+that public branch by this verification. Do not bypass the firewall. See the
+[clean checkout report](docs/CLEAN-CHECKOUT.md) for evidence and limitations.
 
 Use Node.js 24, pnpm 10, and a PostgreSQL database that you own and can safely
 use for development. From a fresh checkout:
@@ -131,15 +137,19 @@ PORT=8080 pnpm --filter @workspace/api-server run dev
 In another terminal, load `.env` in the same way and start the frontend:
 
 ```sh
-PORT=5173 BASE_PATH=/ pnpm --filter @workspace/monad-feet run dev
+PORT=5173 BASE_PATH=/ LOCAL_API_ORIGIN=http://127.0.0.1:8080 pnpm --filter @workspace/monad-feet run dev
 ```
 
 Both `PORT` and `BASE_PATH` are required by the Vite configuration. Verify API
 liveness at `http://localhost:8080/api/healthz`.
 
-The browser uses same-origin `/api` requests and `/api/ws` WebSockets. The Vite
-configuration does **not** proxy these to the API by default. Outside the managed
-workspace routing, place a reverse proxy in front of both services. For example,
+Open `http://localhost:5173`. `LOCAL_API_ORIGIN` opts into Vite's local HTTP and
+WebSocket proxy; it accepts only a loopback HTTP origin and preserves the browser
+Host header for wallet origin verification. Public share rendering uses that
+same API. Leave it unset in Replit's managed routing.
+
+Alternatively, omit `LOCAL_API_ORIGIN` and place a reverse proxy in front of both
+services. The browser uses same-origin `/api` and `/api/ws` paths. For example,
 if you have [Caddy](https://caddyserver.com/) installed, save the following as a
 local `Caddyfile`, run `caddy run`, and open `http://localhost:3000`:
 
@@ -226,7 +236,7 @@ both the working tree and any history included in the distribution.
 
 See [chain verification notes](docs/CHAIN-STATUS.md) for the evidence available
 when those notes were written. Current CHOG Genesis admission is separate from
-the planned Monad Feet NFT collection, which is not an active admission route.
+the planned MoFeet NFT collection, which is not an active admission route.
 Payment integration checks are not an independent contract audit or proof of
 deployed source equivalence. Review wallet transactions before signing.
 

@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { WebSocket } from "ws";
 import pg from "../../../../lib/db/node_modules/pg/lib/index.js";
 
-test("live handlers: unique presence, both leaderboard tabs, and points-only X rewards", {
+test("live handlers: unique presence, weekly leaderboard, and points-only X rewards", {
   skip: process.env.RUN_DATABASE_TESTS !== "1" || process.env.NODE_ENV === "production",
 }, async () => {
   const originalURL = process.env.DATABASE_URL;
@@ -60,14 +60,15 @@ test("live handlers: unique presence, both leaderboard tabs, and points-only X r
     const headers = { Cookie: owner.cookie, Origin: base, "Content-Type": "application/json" };
     await pool.query("INSERT INTO posts(author_id,content,created_at) VALUES($1,'old',now()-interval '10 days'),($1,'new',now())", [owner.id]);
     await pool.query("INSERT INTO posts(author_id,content,created_at) VALUES($1,'old1',now()-interval '10 days'),($1,'old2',now()-interval '10 days'),($2,'new',now())", [other.id, people[2].id]);
-    for (const period of ["alltime", "weekly"]) {
+    // Combined all-time ranks are covered with injected chain reads in leaderboard.integration.test.mjs.
+    for (const period of ["weekly"]) {
       const response = await fetch(`${base}/api/leaderboard?sortBy=points&period=${period}`);
       assert.equal(response.status, 200);
       const entries = await response.json();
       assert.ok(Array.isArray(entries));
       assert.equal(entries.length, 4);
       assert.equal(entries[0].userId, owner.id);
-      assert.equal(entries[0].totalPoints, 100);
+      assert.equal(entries[0].totalPoints, 0, "weekly points exclude undated lifetime balances");
       assert.equal(entries[0].postCount, period === "weekly" ? 1 : 2);
       assert.equal(entries[0].subscriptionCount, 0);
       assert.equal(entries[3].totalPoints, 0);
@@ -77,7 +78,7 @@ test("live handlers: unique presence, both leaderboard tabs, and points-only X r
       assert.equal((await personal.json()).rank, period === "weekly" ? 3 : 2);
       assert.equal(entries.find(entry => entry.userId === other.id).rank, period === "weekly" ? 3 : 2);
     }
-    const personal = await fetch(`${base}/api/leaderboard/me`, { headers });
+    const personal = await fetch(`${base}/api/leaderboard/me?period=weekly`, { headers });
     assert.equal((await personal.json()).rank, 1);
 
     // The same signed session opens three tabs, another member opens one.

@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { PublicShell } from "@/components/public/PublicShell";
 import { DOC_SECTIONS, TREATMENTS } from "@/content/publicContent";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { PUBLIC_SEO } from "@/lib/seo";
 
 export default function Docs() {
   const [active, setActive] = useState(DOC_SECTIONS[0].id);
   usePageMetadata(
-    "Monad Feet documentation",
-    "How Monad Feet works: wallet profiles, photo posts, subscriptions, check ins, points and the foot spa.",
+    PUBLIC_SEO["/docs"].title,
+    PUBLIC_SEO["/docs"].description,
   );
 
   useEffect(() => {
@@ -32,7 +33,9 @@ export default function Docs() {
     <PublicShell>
       <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8">
         <p className="mfp-mono text-xs uppercase tracking-[0.25em] mfp-muted">Documentation</p>
-        <h1 className="mfp-display mt-4 text-[clamp(3rem,9vw,7rem)]" data-testid="text-docs-title">How Monad Feet works</h1>
+        <h1 className="mfp-display mt-4 text-[clamp(3rem,9vw,7rem)]" data-testid="text-docs-title">How MoFeet works</h1>
+        <p className="mfp-muted mt-6 max-w-3xl text-lg">The official guide to the live Monad Mainnet app. Start creating from day one, receive MON through subscriptions and earn activity points. This is not a testnet guide and no faucet is required.</p>
+        <p className="mfp-muted mt-4 text-sm">Need an invite? Ask <a href="https://x.com/mofeetapp" target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-4">@mofeetapp on X</a>. Verified CHOG Genesis holders can join without a code.</p>
         <div className="mt-14 grid grid-cols-1 gap-12 lg:grid-cols-[220px_1fr]">
           <nav aria-label="Documentation sections" className="min-w-0 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:self-start">
             <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible">

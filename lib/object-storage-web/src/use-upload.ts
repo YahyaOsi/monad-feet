@@ -8,7 +8,6 @@ interface UploadMetadata {
 }
 
 interface UploadResponse {
-  uploadURL: string;
   objectPath: string;
   metadata: UploadMetadata;
 }
@@ -21,11 +20,7 @@ interface UseUploadOptions {
 }
 
 /**
- * React hook for handling file uploads with presigned URLs.
- *
- * This hook implements the two-step presigned URL upload flow:
- * 1. Request a presigned URL from your backend (sends JSON metadata, NOT the file)
- * 2. Upload the file directly to the presigned URL
+ * React hook for uploading images through the bounded storage endpoint.
  *
  * @example
  * ```tsx
@@ -59,45 +54,25 @@ export function useUpload(options: UseUploadOptions = {}) {
   const [error, setError] = useState<Error | null>(null);
   const [progress, setProgress] = useState(0);
 
-  const requestUploadUrl = useCallback(
+  const uploadImage = useCallback(
     async (file: File): Promise<UploadResponse> => {
-      const response = await fetch(`${basePath}/uploads/request-url`, {
-        method: "POST",
+      const response = await fetch(`${basePath}/uploads`, {
+        method: "PUT",
         headers: {
-          "Content-Type": "application/json",
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Upload-Name": encodeURIComponent(file.name),
         },
-        body: JSON.stringify({
-          name: file.name,
-          size: file.size,
-          contentType: file.type || "application/octet-stream",
-        }),
+        body: file,
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Failed to get upload URL");
+        throw new Error(errorData.error || "Failed to upload image");
       }
 
       return response.json();
     },
-    []
-  );
-
-  const uploadToPresignedUrl = useCallback(
-    async (file: File, uploadURL: string): Promise<void> => {
-      const response = await fetch(uploadURL, {
-        method: "PUT",
-        body: file,
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to upload file to storage");
-      }
-    },
-    []
+    [basePath]
   );
 
   const uploadFile = useCallback(
@@ -108,10 +83,7 @@ export function useUpload(options: UseUploadOptions = {}) {
 
       try {
         setProgress(10);
-        const uploadResponse = await requestUploadUrl(file);
-
-        setProgress(30);
-        await uploadToPresignedUrl(file, uploadResponse.uploadURL);
+        const uploadResponse = await uploadImage(file);
 
         setProgress(100);
         options.onSuccess?.(uploadResponse);
@@ -125,7 +97,7 @@ export function useUpload(options: UseUploadOptions = {}) {
         setIsUploading(false);
       }
     },
-    [requestUploadUrl, uploadToPresignedUrl, options]
+    [uploadImage, options]
   );
 
   const getUploadParameters = useCallback(
@@ -136,30 +108,16 @@ export function useUpload(options: UseUploadOptions = {}) {
       url: string;
       headers?: Record<string, string>;
     }> => {
-      const response = await fetch(`${basePath}/uploads/request-url`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          name: file.name,
-          size: file.size,
-          contentType: file.type || "application/octet-stream",
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to get upload URL");
-      }
-
-      const data = await response.json();
       return {
         method: "PUT",
-        url: data.uploadURL,
-        headers: { "Content-Type": file.type || "application/octet-stream" },
+        url: `${basePath}/uploads`,
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Upload-Name": encodeURIComponent(file.name ?? "upload"),
+        },
       };
     },
-    []
+    [basePath]
   );
 
   return {

@@ -1,8 +1,8 @@
-# Monad Feet
+# MoFeet
 
 ## Overview
 
-An exclusive Web3 social media platform for the Monad blockchain community. Users connect via Web3 wallets (RainbowKit and Wagmi), join with an invite code or verified CHOG Genesis ownership, publish image-first content with confirmed Monad transactions, subscribe to creators, earn app points, and receive real-time notifications. Points are not tokens; future token plans or rewards have no guaranteed eligibility, date, value or conversion rate.
+MoFeet is where creators share what doesn’t go on the timeline. Users connect via Web3 wallets, join with an invite code or verified CHOG Genesis ownership, publish public and subscriber-only image posts, and subscribe to creators. Monad Mainnet handles network transactions and MON payments. Points are not tokens; future token plans or rewards have no guaranteed eligibility, date, value or conversion rate. Formerly called Monad Feet; the domain, contract, package names, and social handles do not change with this rebrand.
 
 ## Stack
 
@@ -16,7 +16,7 @@ An exclusive Web3 social media platform for the Monad blockchain community. User
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
-- **Web3**: Reown AppKit + wagmi + viem (Monad Testnet)
+- **Web3**: RainbowKit + Wagmi + Viem (Monad Mainnet)
 - **Image storage**: Google Cloud Storage via Replit Object Storage (presigned URL uploads)
 - **Routing**: wouter
 - **UI**: shadcn/ui + lucide-react
@@ -26,13 +26,14 @@ An exclusive Web3 social media platform for the Monad blockchain community. User
 - Wallet UI uses RainbowKit and Wagmi, with wallet signatures and server-side sessions. Email and social login are disabled.
 - Monad Mainnet chain ID is 143. Current platform address: `0x616929D84ED483a26a568fC97A364e5c5eCBe39D`; treasury: `0x23B4C6DdcA73ba99045E1c0Def939BD41932E773`.
 - CHOG Genesis holders can qualify for invite-free admission after a live ownership check of `0xc96d31f8626c6d03fae5dcd3d61e3fb9f4a73763`, followed by signed, receipt-verified registration. Existing and new holders receive the exact label "ChogNFT holder badge". CHOG-only access depends on current ownership; transferring the NFT does not revoke independently earned invite admission.
-- Monad Feet NFT admission is unavailable; mint is coming soon. A launch date alone must not enable it.
+- MoFeet NFT admission is unavailable; mint is coming soon. A launch date alone must not enable it.
 - New users must redeem a valid invite code or qualify through CHOG ownership and start with zero invites. Existing accounts and balances are preserved.
 - The creator confirmed on 2026-09-30 that the four existing development accounts are test accounts, not real users needing registration recovery. Leave them unverified; do not manufacture receipts or delete them without authorization.
 - New members start with 10 points; daily check-ins award 10 points. Lifetime streak milestones: 2 days = 1 invite + 10 points, 5 days = 1 invite + 50 points, 7 days = 2 invites + 100 points. These milestone awards are separate from the daily check-in.
 - Social tasks are explicitly self-reported: four one-time tasks award 5 points each; an X post awards 10 per UTC day and adds one invite if the previous UTC day was also claimed. No extra generic invite points are added to these combined rewards.
 - Points measure current app activities, not tokens or confirmed rewards. Potential future $MFEET plans do not guarantee conversion, eligibility, distribution, dates or rates.
 - Member access requires signed wallet authentication and server-verified on-chain registration evidence. A client-provided transaction hash alone must not grant access.
+- Set `MOFEET_OG_CUTOFF_UTC` in the server environment to the approved cutover instant (UTC ISO 8601, e.g. format `YYYY-MM-DDTHH:mm:ssZ`) once confirmed. Leave it unset until then. The OG Founding Member badge requires matching verified registration evidence and an account created before that cutoff. A recorded award remains distinct from NFT ownership. Do not use the build date or rotate the cutoff.
 - New public and exclusive posts require successful, canonical Monad publication evidence before visibility. No user or admin post deletion and no unlike are supported. Preserve unsigned historical records privately for their authors; exclude them from published counts. The registry stores authorship and a content commitment, not complete captions or image bytes.
 - Paid subscriptions and game payments use the current deployment with runtime-hash and receipt verification. Subscriptions still lack on-chain creator-price enforcement; do not grant private access based only on `isSubscribed`.
 - Current contract source: `contracts/MonadFeetV2.sol`. Executable bytecode equivalence was verified (metadata differs), not independently audited. See `docs/contract-verification.md`. Older architecture/deployment notes below are historical, not the source of truth for this deployment.
@@ -82,6 +83,13 @@ MONAD00001, MONAD00002, MONAD00003, MONAD00004, MONAD00005, WELCOME2024, TESTINV
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
+
+## How to work on this project
+
+- **Keep changes focused.** Use the [Karpathy-inspired guidelines](https://github.com/multica-ai/andrej-karpathy-skills): state assumptions that affect scope, define a checkable outcome, make the smallest change that meets it, and leave unrelated code and formatting alone. For a bug, prefer a focused regression check. For larger changes, verify the whole requested flow once after the work is complete.
+- **Keep the work efficient.** Use the useful parts of [Caveman](https://github.com/JuliusBrussee/caveman) without installing its CLI or hooks: search before opening files, read only relevant ranges, summarize long output while retaining exact errors, and keep progress messages brief. Keep security warnings and tradeoffs explicit. Do not assume these practices reduce billed credits by a fixed amount.
+- **Design from the real product.** Borrow from [Taste Skill](https://github.com/Leonxlnx/taste-skill) for significant visual work: define the intended audience and primary action, use a small set of references without copying them, preserve the established design system, and use actual product views and licensed media rather than template placeholders. Check the result at desktop and mobile sizes for hierarchy, readability, contrast, overflow, and relevant loading, empty, and error states. Respect reduced motion. Do not force effects, introduce a second design system, or install the starter kit.
+- **Protect data at the server boundary.** Keep database credentials and private keys server-only. Derive the actor from the wallet session, check record access, allowlist changes and returned fields, and test that another session cannot access protected data. Use parameterized Drizzle queries; do not pass user input into raw SQL or HTML. Keep private post and image access checks together. See [SECURITY.md](SECURITY.md).
 
 ## Project Structure
 

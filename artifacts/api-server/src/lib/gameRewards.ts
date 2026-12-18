@@ -5,6 +5,8 @@ import { REGISTRY } from "./chainConfig";
 import { safeNumber } from "./gameChain";
 import { gameInviteAward, inferGameAction } from "./gameInviteRules";
 import { spaAppPoints } from "./spaPointRules";
+import { recordPointAward } from "./pointAwards";
+import { getActiveTeamBoost, calculateAccountWideBoost, recordTeamBoostRewardEvent } from "./teamBoosts";
 
 export const gameClaimKey = (hash: string) => and(
   eq(chainRewardClaimsTable.contractAddress, REGISTRY.toLowerCase()), eq(chainRewardClaimsTable.txHash, hash.toLowerCase()),
@@ -24,7 +26,12 @@ export async function saveVerifiedGameReward(userId: number, hash: string, verif
     }
     const actionType = verified.actionType ?? inferGameAction(verified.points);
     if (!actionType) throw new Error("Unknown game action");
-    const pointsAwarded = spaAppPoints(actionType, verified.points);
+    const basePoints = spaAppPoints(actionType, verified.points);
+    const blockTimestamp = new Date(safeNumber(verified.timestamp) * 1000);
+    const teamBoost = await getActiveTeamBoost(tx, userId, blockTimestamp);
+    const boostEligible = teamBoost && blockTimestamp.getTime() + 60_000 >= teamBoost.activatedAt.getTime() ? teamBoost : null;
+    const breakdown = calculateAccountWideBoost(basePoints, boostEligible, blockTimestamp);
+    const pointsAwarded = breakdown.totalPoints;
     const previous = await tx.select({ points: chainRewardClaimsTable.pointsAwarded, action: chainRewardClaimsTable.actionType })
       .from(chainRewardClaimsTable).where(and(eq(chainRewardClaimsTable.userId, userId),
         eq(chainRewardClaimsTable.contractAddress, REGISTRY.toLowerCase()), eq(chainRewardClaimsTable.kind, "game")));
@@ -35,8 +42,28 @@ export async function saveVerifiedGameReward(userId: number, hash: string, verif
     const codes = Array.from({ length: gameInviteAward(actionType, purchaseCount) }, () => nanoid(10).toUpperCase());
     const [claim] = await tx.insert(chainRewardClaimsTable).values({
       contractAddress: REGISTRY.toLowerCase(), txHash: hash.toLowerCase(), userId, kind: "game", actionType, pointsAwarded,
-      inviteCodes: codes, blockTimestamp: new Date(safeNumber(verified.timestamp) * 1000),
+      inviteCodes: codes, blockTimestamp,
     }).returning();
+    await recordPointAward(tx, {
+      userId, source: "game", sourceRef: hash.toLowerCase(), points: breakdown.basePoints,
+      awardedAt: claim.blockTimestamp,
+    });
+    if (breakdown.bonusPoints > 0 && boostEligible) {
+      await recordPointAward(tx, {
+        userId, source: "game-team-boost", sourceRef: hash.toLowerCase(), points: breakdown.bonusPoints,
+        awardedAt: claim.blockTimestamp,
+      });
+      await recordTeamBoostRewardEvent(tx, {
+        userId,
+        campaignKey: boostEligible.campaignKey,
+        source: "game",
+        sourceRef: hash.toLowerCase(),
+        basePoints: breakdown.basePoints,
+        bonusPoints: breakdown.bonusPoints,
+        totalPoints: breakdown.totalPoints,
+        metadata: { actionType },
+      });
+    }
     await tx.insert(streaksTable).values({ userId, totalPoints: pointsAwarded })
       .onConflictDoUpdate({ target: streaksTable.userId, set: { totalPoints: sql`${streaksTable.totalPoints} + ${pointsAwarded}` } });
     if (codes.length) await tx.insert(inviteCodesTable).values(codes.map((code) => ({ code, ownerId: userId })));

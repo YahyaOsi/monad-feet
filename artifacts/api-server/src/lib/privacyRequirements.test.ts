@@ -15,6 +15,17 @@ test("nested posts, notification references, private history and all URL fields 
   ] });
   assert.deepEqual(result.postIds, [4, 8]);
   assert.equal(result.media, true);
+  assert.deepEqual(result.mediaUrls, ["/objects/uploads/private"]);
   assert.equal(privacyRequirements({ source: "private", creatorId: 9 }).needed, true);
   assert.deepEqual(privacyRequirements({ postId: 4, id: 7, authorId: 9 }).postIds, []);
+});
+
+test("media and post evidence requests fail closed instead of growing without bound", () => {
+  const media = privacyRequirements({ rows: Array.from({ length: 201 }, (_, i) => ({ imageUrl: `/objects/${i}/photo` })) });
+  assert.equal(media.overflow, true);
+  const posts = privacyRequirements({ rows: Array.from({ length: 501 }, (_, id) => ({ id, authorId: 1 })) });
+  assert.equal(posts.overflow, true);
+  const longUrl = privacyRequirements({ imageUrl: `https://example.invalid/${"x".repeat(4_097)}` });
+  assert.equal(longUrl.overflow, true);
+  assert.equal(longUrl.needed, true);
 });

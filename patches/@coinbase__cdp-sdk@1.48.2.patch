@@ -1,0 +1,38 @@
+diff --git a/_cjs/policies/evmSchema.js b/_cjs/policies/evmSchema.js
+index 2029233443ee780eb092bbfcdd02f125423d7a9a..4b9ea8e84d8870498a0f15f4fd38d1ec8beb9718 100644
+--- a/_cjs/policies/evmSchema.js
++++ b/_cjs/policies/evmSchema.js
+@@ -210,7 +210,7 @@ exports.SignEvmTypedDataFieldCriterionSchema = zod_2.z.object({
+         /**
+          * EIP-712 compliant map of model names to model definitions.
+          */
+-        types: zod_2.z.record(zod_2.z.array(zod_2.z.object({
++        types: zod_2.z.record(zod_2.z.string(), zod_2.z.array(zod_2.z.object({
+             name: zod_2.z.string(),
+             type: zod_2.z.string(),
+         }))),
+diff --git a/_esm/policies/evmSchema.js b/_esm/policies/evmSchema.js
+index aa7f2963c016d1ac9bdff42bb448e5c31e899a07..d9dec43d8758402516669bd7ce676a1085f80164 100644
+--- a/_esm/policies/evmSchema.js
++++ b/_esm/policies/evmSchema.js
+@@ -207,7 +207,7 @@ export const SignEvmTypedDataFieldCriterionSchema = z.object({
+         /**
+          * EIP-712 compliant map of model names to model definitions.
+          */
+-        types: z.record(z.array(z.object({
++        types: z.record(z.string(), z.array(z.object({
+             name: z.string(),
+             type: z.string(),
+         }))),
+diff --git a/policies/evmSchema.ts b/policies/evmSchema.ts
+index 61e5e0812b2366662e98e4626ddf895d284b8638..ad0dcae489ef5a0d9b47ae8fd0283f87a802b319 100644
+--- a/policies/evmSchema.ts
++++ b/policies/evmSchema.ts
+@@ -262,6 +262,7 @@ export const SignEvmTypedDataFieldCriterionSchema = z.object({
+      * EIP-712 compliant map of model names to model definitions.
+      */
+     types: z.record(
++      z.string(),
+       z.array(
+         z.object({
+           name: z.string(),

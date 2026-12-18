@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Redirect } from "wouter";
+import { Redirect, useLocation, useSearch } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { useValidateInviteCode, useRegisterUser } from "@workspace/api-client-react";
-import { useUser } from "@/context/UserContext";
+import { useUser, walletMeQueryKey } from "@/context/UserContext";
 import { useAccount, usePublicClient } from "wagmi";
 import { customFetch } from "../../../../lib/api-client-react/src/custom-fetch";
 import { MONAD_FEET_CONTRACT_ADDRESS, MONAD_MAINNET_CHAIN_ID } from "@/lib/contract";
 import { isRegistrationHash, recoverRegistration, registrationError, registrationKey, type RegistrationPreparation } from "@/lib/registrationRecovery";
 import { useContractActions } from "@/lib/useContractActions";
-import { postLoginPath } from "@/lib/shareNavigation";
-import { trackProductEvent } from "@/lib/analytics";
+import { appLoginPath, postLoginPath } from "@/lib/shareNavigation";
+import { identifyAnalyticsUser, trackProductEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { OnboardingWelcome } from "@/components/OnboardingWelcome";
 import { Loader2, Link2, CheckCircle2 } from "lucide-react";
 
 
@@ -22,6 +24,9 @@ type Step = 1 | 2;
 type TxState = "idle" | "signing" | "confirmed";
 
 export default function Onboarding() {
+  const [, navigate] = useLocation();
+  const search = useSearch();
+  const client = useQueryClient();
   const [step, setStep] = useState<Step>(1);
   const [inviteCode, setInviteCode] = useState("");
   const [inviteError, setInviteError] = useState("");
@@ -77,8 +82,11 @@ export default function Onboarding() {
   }, [recoveryKey, identity]);
 
   if (isLoading) return <div className="min-h-[100dvh] flex items-center justify-center text-muted-foreground" role="status">Loading...</div>;
-  if (!isConnected) return <Redirect to="/" />;
-  if (user) return <Redirect to={postLoginPath(window.location.search) ?? "/feed"} />;
+  const returnTo = postLoginPath(search);
+  if (!isConnected) return <Redirect to={appLoginPath(returnTo)} />;
+  if (user) return new URLSearchParams(search).get("welcome") === "1"
+    ? <OnboardingWelcome key={user.walletAddress} user={user} continueTo={returnTo ?? "/feed"} />
+    : <Redirect to={returnTo ?? "/feed"} />;
 
   const handleCheckNft = async () => {
     if (busy.current || !address || session.phase !== "verified") return;
@@ -159,7 +167,7 @@ export default function Onboarding() {
       });
       assertCurrent();
       setTxState("confirmed");
-      await register.mutateAsync({
+      const signedMember = await register.mutateAsync({
         data: {
           walletAddress: address,
           ...profile,
@@ -168,10 +176,19 @@ export default function Onboarding() {
         },
       });
       assertCurrent();
-      trackProductEvent("signup_completed");
+      if (signedMember.walletAddress.toLowerCase() !== identity) throw new Error("Wallet changed");
+      identifyAnalyticsUser(signedMember.id, { email: signedMember.email, name: signedMember.name });
+      trackProductEvent("signup_completed", {
+        source: profile.inviteCode.trim() ? "invite_code" : chogHolder ? "chog_nft" : "unknown",
+        plan: "member_access",
+      });
       try { localStorage.removeItem(recoveryKey); } catch { /* Profile is already saved. */ }
-      const returnTo = postLoginPath(window.location.search);
-      window.location.assign(`${import.meta.env.BASE_URL.replace(/\/$/, "")}${returnTo ?? "/feed"}`);
+      const next = new URLSearchParams({ welcome: "1" });
+      if (returnTo) next.set("returnTo", returnTo);
+      // The registration response is already verified by the server. Keep the
+      // signed session mounted so a cold wallet reconnect cannot drop returnTo.
+      client.setQueryData(walletMeQueryKey(address), signedMember);
+      navigate(`/onboarding?${next}`, { replace: true });
     } catch (e: unknown) {
       if (isCurrent()) { setRegError(registrationError(e)); setTxState("idle"); }
     } finally {
@@ -186,9 +203,9 @@ export default function Onboarding() {
       <div className="w-full max-w-md flex justify-end"><ThemeToggle /></div>
       <Card className="w-full max-w-md shadow-xl shadow-primary/5 border-border rounded-2xl">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-bold">Welcome to Monad Feet</CardTitle>
+          <CardTitle className="text-2xl font-bold">Welcome to MoFeet</CardTitle>
           <CardDescription>
-            {step === 1 ? "Enter the invite code you got from the team." : "Set up your profile."}
+            {step === 1 ? "Use an invite code or qualify with CHOG Genesis." : "Choose a name and username. You can add an avatar after your wallet registration is verified."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -218,12 +235,12 @@ export default function Onboarding() {
                     ) : "Verify Code"}
                   </Button>
                   <p className="text-center text-xs text-muted-foreground">
-                    Join with an unused invite or a CHOG Genesis NFT in your wallet. Monad Feet NFT admission is not available yet; its mint is coming soon.
+                     Join with an unused invite or a CHOG Genesis NFT in your wallet. MoFeet NFT admission is not available yet.
                   </p>
                   <Button variant="outline" className="w-full" onClick={() => void handleCheckNft()} disabled={pending || session.phase !== "verified"}>
                     {pending ? "Checking ownership…" : "Join with CHOG NFT"}
                   </Button>
-                  <p className="text-xs text-muted-foreground text-center">CHOG access is checked on Monad Mainnet. NFT-admitted accounts need to keep a CHOG NFT in this wallet. Registration still requires a network transaction and gas.</p>
+                  <p className="text-xs text-muted-foreground text-center">CHOG access is checked on Monad Mainnet. If you join through CHOG, keep a CHOG NFT in this wallet. Registration still requires a network transaction and gas.</p>
                   <a className="text-xs text-primary underline text-center block" href="https://opensea.io/collection/chog-genesis" target="_blank" rel="noopener noreferrer">View CHOG Genesis collection</a>
                 </>
             </div>

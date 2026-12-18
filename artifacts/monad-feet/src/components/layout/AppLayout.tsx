@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { ToastAction } from "@/components/ui/toast";
 import { useUser } from "@/context/UserContext";
+import { isPublicShare, normalizeSeoPath } from "@/lib/seo";
 import { PointsDisclosure } from "@/components/PointsDisclosure";
 import { useAccount } from "wagmi";
 import {
@@ -15,7 +16,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useNotifications } from "@/hooks/useNotifications";
 import { getAppNavigation, navBadgeLabel, type AppNavItem } from "@/lib/navigation";
 import { useShareLoginPrompt } from "@/hooks/useShareLoginPrompt";
-import { safeShareReturnPath } from "@/lib/shareNavigation";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -177,24 +177,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     (item) => location === item.href || location.startsWith(item.href + "/")
   );
 
-  const isPublicSharePage = /^\/(?:post|profile)\/\d+$/.test(location);
+  const sharePath = normalizeSeoPath(location);
+  const isPublicSharePage = isPublicShare(sharePath) || /^\/(?:post|profile)\/[^/]+$/.test(sharePath);
   if (isPublicSharePage && !user) {
-    const returnTo = safeShareReturnPath(location);
-    const guestHomeHref = returnTo ? `/?returnTo=${encodeURIComponent(returnTo)}` : "/";
     return (
       <div className="min-h-[100dvh] bg-background text-foreground">
         <header className="flex items-center justify-between gap-4 border-b border-border px-4 py-4 sm:px-8">
-          <Link href={guestHomeHref} className="font-bold tracking-tight text-lg text-primary" data-testid="link-guest-home">
-            Monad Feet
+          <Link href="/" className="font-bold tracking-tight text-lg text-primary" data-testid="link-guest-home">
+            MoFeet
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
+            <Link href="/feed" className="text-sm font-medium hover:underline">Discover</Link>
             <ThemeToggle />
-            <Button size="sm" onClick={promptLogin} data-testid="button-guest-sign-in">
+            <Button size="sm" onClick={() => promptLogin()} data-testid="button-guest-sign-in">
               Sign in
             </Button>
           </div>
         </header>
         <main className="w-full max-w-4xl mx-auto px-4 py-6 sm:px-8 sm:py-10">
+          <p className="mb-5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
+            You’re browsing as a guest. Sign in to post, reply, or subscribe.
+          </p>
           {children}
         </main>
         {loginDialog}
@@ -265,7 +268,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex flex-col flex-1 overflow-y-auto">
           <div className="p-6 pb-4">
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-primary">Monad Feet</h1>
+              <Link href="/feed" className="text-2xl font-bold tracking-tight text-primary" data-testid="link-member-brand-home">MoFeet</Link>
               {CONTRACT_DEPLOYED ? (
                 <span className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 border border-green-200">
                   <span className="h-1 w-1 rounded-full bg-green-500 animate-pulse" />
@@ -277,7 +280,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </span>
               )}
             </div>
-            <p className="text-sm text-sidebar-foreground/70">Invites and CHOG holder access</p>
             {onlineCount > 0 && (
               <p className="text-xs text-green-600 font-medium mt-1 flex items-center gap-1">
                 <span className="relative flex h-1.5 w-1.5">
@@ -363,7 +365,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2 text-xs text-amber-800">
               <Link2 className="h-3.5 w-3.5 flex-shrink-0 text-amber-600" />
               <span>
-                Onchain features are not live yet. Your activity is saved in the app for now.
+                The Monad Mainnet registry is not configured in this build. Transactions on Monad are unavailable until the connection is restored.
               </span>
             </div>
             <button onClick={() => setBannerDismissed(true)} aria-label="Dismiss notice" className="flex-shrink-0 text-amber-500 hover:text-amber-700">

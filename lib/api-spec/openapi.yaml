@@ -31,6 +31,93 @@ tags:
   - name: feed
     description: Feed summaries
 paths:
+  /mint/wallet:
+    get:
+      operationId: getMintWallet
+      tags: [users]
+      responses:
+        "200":
+          description: Private current member mint wallet submission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MintWallet"
+        "401":
+          description: Verified member session required
+    post:
+      operationId: submitMintWallet
+      tags: [users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MintWalletInput"
+      responses:
+        "200":
+          description: Wallet permanently submitted or identical retry recovered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MintWallet"
+        "400":
+          description: Invalid wallet or missing permanent submission confirmation
+        "401":
+          description: Verified member session required
+        "403":
+          description: Complete all five mint tasks first
+        "409":
+          description: A different mint wallet was already permanently submitted
+  /mint/checklist:
+    get:
+      operationId: getMintChecklist
+      tags: [users]
+      responses:
+        "200":
+          description: Private verified member eligibility evidence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MintChecklist"
+  /public/daily-drop:
+    get:
+      operationId: getDailyDrop
+      tags: [feed]
+      responses:
+        "200":
+          description: Public UTC Daily Drop selection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyDrop"
+  /daily-drop/status:
+    get:
+      operationId: getDailyDropStatus
+      tags: [streak]
+      responses:
+        "200":
+          description: Verified member Drop and Shield status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyDropStatus"
+  /daily-drop/complete:
+    post:
+      operationId: completeDailyDrop
+      tags: [streak]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DailyDropCompletion"
+      responses:
+        "200":
+          description: Drop completed once for this UTC day without rewards
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyDropStatus"
   /game:
     get:
       operationId: getGame
@@ -292,6 +379,56 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /public/sitemap:
+    get:
+      operationId: getPublicSitemap
+      tags: [users]
+      summary: Anonymous canonical URLs only, capped at 500 URLs per page and 100 pages per kind
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [index, profiles, posts] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 1 }
+      responses:
+        "200":
+          description: Public URL projection, independent of session or subscription
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicSitemap" }
+        "400":
+          description: Invalid kind or page
+  /public/profiles/{slug}:
+    get:
+      operationId: getPublicProfile
+      tags: [users]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Public profile with owner-only fields omitted for other viewers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserWithStats" }
+        "404":
+          description: Profile not found
+  /public/featured-creators:
+    get:
+      operationId: listFeaturedCreators
+      tags: [users]
+      responses:
+        "200":
+          description: Creators with confirmed exclusive posts and current subscription prices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FeaturedCreator" }
   /invites:
     get:
       operationId: getMyInvites
@@ -339,6 +476,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/TrendingResponse"
 
+  /posts/drafts:
+    get:
+      operationId: listPostDrafts
+      tags: [posts]
+      summary: List this signed member's unfinished drafts
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Private current deployment drafts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostDraftPage"
+  /posts/drafts/submission:
+    post:
+      operationId: recordPostSubmission
+      tags: [posts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PostSubmissionInput"
+      responses:
+        "200":
+          description: Owned draft submission intent recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedPostDraft"
+  /posts/drafts/{postId}:
+    delete:
+      operationId: deleteUnsignedPostDraft
+      tags: [posts]
+      summary: Remove an owned draft with no recorded transaction hash from unfinished posts
+      parameters:
+        - in: path
+          name: postId
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+      responses:
+        "200":
+          description: Draft removed; uncertain submission evidence is retained privately for recovery
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: boolean }
   /posts/recover:
     post:
       operationId: recoverPost
@@ -353,6 +543,8 @@ paths:
               required: [postId]
               properties:
                 postId: { type: integer, minimum: 1 }
+                txHash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+                submissionVersion: { type: integer, minimum: 0 }
       responses:
         "200":
           description: Chain status and verified original hash
@@ -364,6 +556,9 @@ paths:
                 properties:
                   anchored: { type: boolean }
                   txHash: { type: ["string", "null"] }
+                  submissionVersion: { type: integer, minimum: 0 }
+                  state: { type: string }
+                  submittedTxHash: { type: ["string", "null"] }
         "400":
           description: Invalid post ID
         "401":
@@ -389,6 +584,8 @@ paths:
                 content: { type: string }
                 imageUrl: { type: string }
                 isPaid: { type: boolean }
+                teaserText: { type: string, maxLength: 280 }
+                teaserImageUrl: { type: string }
                 legacyPostId: { type: integer }
       responses:
         "200":
@@ -436,6 +633,9 @@ paths:
           required: false
           schema:
             type: integer
+        - name: view
+          in: query
+          schema: { type: string, enum: [exclusive, subscribed] }
       responses:
         "200":
           description: List of posts
@@ -807,13 +1007,19 @@ paths:
     get:
       operationId: getLeaderboard
       tags: [feed]
-      summary: Get top users by streak points
+      summary: Get ranked users with app and contract point breakdowns
       parameters:
         - name: sortBy
           in: query
           required: false
           schema:
             type: string
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [alltime, weekly]
       responses:
         "200":
           description: Leaderboard
@@ -823,6 +1029,37 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/LeaderboardEntry"
+
+  /leaderboard/me:
+    get:
+      operationId: getMyLeaderboardRank
+      tags: [feed]
+      summary: Get the signed-in member's rank and point breakdown
+      parameters:
+        - name: x-wallet-address
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [alltime, weekly]
+      responses:
+        "200":
+          description: Personal leaderboard rank
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardMyRank"
+        "401":
+          description: Wallet address is required
+        "404":
+          description: Member or rank not found
+        "503":
+          description: Live contract points are unavailable
 
   /posts/{postId}/comments:
     get:
@@ -930,6 +1167,131 @@ paths:
 
 components:
   schemas:
+    PublicSitemapEntry:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path: { type: string }
+        lastmod: { type: string, format: date-time }
+    PublicSitemap:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/PublicSitemapEntry" }
+        pages:
+          type: object
+          required: [profiles, posts]
+          properties:
+            profiles: { type: integer, minimum: 0, maximum: 100 }
+            posts: { type: integer, minimum: 0, maximum: 100 }
+    PostSubmissionInput:
+      type: object
+      required: [postId, action]
+      properties:
+        postId: { type: integer, minimum: 1 }
+        action: { type: string, enum: [start, submitted, declined, cancel-start] }
+        txHash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        submissionVersion: { type: integer, minimum: 0 }
+        attemptId: { type: string, format: uuid }
+    SavedPostDraft:
+      type: object
+      required: [postId, content, imageUrl, contentUri, isPaid, submissionState, submissionVersion, createdAt]
+      properties:
+        postId: { type: integer }
+        content: { type: string }
+        imageUrl: { type: string }
+        contentUri: { type: string }
+        isPaid: { type: boolean }
+        submissionState: { type: string }
+        submissionVersion: { type: integer }
+        hash: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+    PostDraftPage:
+      type: object
+      required: [drafts, chainId, contract, nextCursor]
+      properties:
+        drafts:
+          type: array
+          items: { $ref: "#/components/schemas/SavedPostDraft" }
+        chainId: { type: integer }
+        contract: { type: string }
+        nextCursor: { type: ["integer", "null"] }
+    MintWalletInput:
+      type: object
+      required: [confirmed]
+      additionalProperties: false
+      properties:
+        mintAddress:
+          type: string
+          maxLength: 42
+          description: Leave blank or omit to use the current authenticated app wallet
+        confirmed:
+          type: boolean
+          enum: [true]
+          description: Member explicitly confirmed this wallet cannot be changed
+    MintWallet:
+      type: object
+      required: [appWalletAddress, walletAddress, submittedAt]
+      properties:
+        appWalletAddress: { type: string }
+        walletAddress: { type: ["string", "null"] }
+        submittedAt: { type: ["string", "null"], format: date-time }
+    MintChecklist:
+      type: object
+      required: [verifiedMember, checkinDays, publicPosts, subscriberPosts, qualifiedReferrals, eligible, reviewRequired, rulesVersion]
+      properties:
+        verifiedMember: { type: boolean }
+        checkinDays: { type: integer }
+        publicPosts: { type: integer }
+        subscriberPosts: { type: integer }
+        qualifiedReferrals: { type: integer }
+        eligible: { type: boolean }
+        reviewRequired: { type: boolean }
+        rulesVersion: { type: string }
+    DailyDropItem:
+      type: object
+      required: [postId, creatorId, creatorName, creatorUsername, teaser]
+      properties:
+        postId: { type: integer }
+        creatorId: { type: integer }
+        creatorName: { type: string }
+        creatorUsername: { type: string }
+        teaser: { type: string }
+    DailyDrop:
+      type: object
+      required: [dayKey, resetsAt, featured, items]
+      properties:
+        dayKey: { type: string }
+        resetsAt: { type: string }
+        featured: { type: boolean }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyDropItem"
+    DailyDropCompletion:
+      type: object
+      required: [dayKey, postId]
+      properties:
+        dayKey: { type: string }
+        postId: { type: integer, minimum: 1 }
+    DailyDropStatus:
+      type: object
+      required: [dayKey, completed, shieldAvailable, shieldProgress, actualDays, protectedStreak, shieldedDays]
+      properties:
+        dayKey: { type: string }
+        completed: { type: boolean }
+        shieldAvailable: { type: boolean }
+        shieldProgress: { type: integer }
+        actualDays: { type: integer }
+        protectedStreak: { type: integer }
+        shieldedDays:
+          type: array
+          items: { type: string }
     PrepareRegistrationBody:
       type: object
       required: [username, inviteCode]
@@ -1125,18 +1487,31 @@ components:
         createdAt:
           type: string
           format: date-time
+        postCount:
+          type: integer
       required:
         - id
         - walletAddress
         - createdAt
+        - postCount
 
+    FeaturedCreator:
+      type: object
+      required: [id, name, username, avatarUrl, activeSubscriberCount, subscriptionDescription]
+      properties:
+        id: { type: integer }
+        name: { type: ["string", "null"] }
+        username: { type: ["string", "null"] }
+        avatarUrl: { type: ["string", "null"] }
+        activeSubscriberCount: { type: integer }
+        subscriptionDescription: { type: ["string", "null"] }
     UserWithStats:
       type: object
       properties:
         id:
           type: integer
         walletAddress:
-          type: string
+          type: ["string", "null"]
         email:
           type: ["string", "null"]
         name:
@@ -1162,6 +1537,9 @@ components:
           type: number
         currentStreak:
           type: integer
+        activeSubscriberCount: { type: integer }
+        subscriptionDescription: { type: ["string", "null"] }
+        canonicalHandle: { type: ["string", "null"] }
       required:
         - id
         - walletAddress
@@ -1209,6 +1587,9 @@ components:
           type: ["string", "null"]
         bio:
           type: ["string", "null"]
+        subscriptionDescription:
+          type: ["string", "null"]
+          maxLength: 500
       required:
         - walletAddress
 
@@ -1258,6 +1639,10 @@ components:
           type: boolean
         isSubscribedToAuthor:
           type: boolean
+        accessExpiresAt:
+          type: string
+          format: date-time
+          description: Returned only to the active, verified subscriber viewing a paid post.
         publicationConfirmed:
           type: boolean
         id:
@@ -1266,6 +1651,8 @@ components:
           type: string
         imageUrl:
           type: ["string", "null"]
+        teaserText: { type: ["string", "null"] }
+        teaserImageUrl: { type: ["string", "null"] }
         onChainTxHash:
           type: ["string", "null"]
         authorId:
@@ -1333,6 +1720,8 @@ components:
         content: { type: string }
         imageUrl: { type: string }
         isPaid: { type: boolean }
+        teaserText: { type: ["string", "null"] }
+        teaserImageUrl: { type: ["string", "null"] }
       required: [postId, contentUri, content, imageUrl, isPaid]
 
     LikeResponse:
@@ -1574,6 +1963,13 @@ components:
           type: ["string", "null"]
         avatarUrl:
           type: ["string", "null"]
+        appPoints:
+          type: number
+        contractPoints:
+          type: ["number", "null"]
+        contractPointsStatus:
+          type: string
+          enum: [available, not_registered, not_included]
         totalPoints:
           type: number
         currentStreak:
@@ -1593,8 +1989,48 @@ components:
       required:
         - rank
         - userId
+        - appPoints
+        - contractPoints
+        - contractPointsStatus
         - totalPoints
         - currentStreak
+
+    LeaderboardMyRank:
+      type: object
+      properties:
+        userId:
+          type: integer
+        rank:
+          type: integer
+        totalUsers:
+          type: integer
+        totalPoints:
+          type: number
+        appPoints:
+          type: number
+        contractPoints:
+          type: ["number", "null"]
+        contractPointsStatus:
+          type: string
+          enum: [available, not_registered, not_included]
+        currentStreak:
+          type: integer
+        subscriberCount:
+          type: integer
+        name:
+          type: ["string", "null"]
+        username:
+          type: ["string", "null"]
+        avatarUrl:
+          type: ["string", "null"]
+      required:
+        - userId
+        - rank
+        - totalUsers
+        - totalPoints
+        - appPoints
+        - contractPoints
+        - contractPointsStatus
 
     Comment:
       type: object

@@ -5,12 +5,30 @@ listed below. These dependencies, adapted components, and fonts are not claimed
 as original Monad Feet work. Our MIT license applies to original project code;
 third-party material retains its own license and copyright notices.
 
+## Redistribution review required
+
+The November 18, 2026 review found AGPL and custom licensed code in the
+rendered browser modules. In particular, `ua-parser-js@2.0.10` declares
+AGPL-3.0-or-later, and `@metamask/sdk@0.33.1` ships the ConsenSys terms rather
+than an MIT grant. **This program uses the MetaMask SDK, copyright ConsenSys
+Software Inc. 2022. All rights reserved.** Its full supplied terms are retained
+in the [browser notice file](artifacts/monad-feet/public/third-party-notices.txt).
+Do not treat the original-code MIT license as permission to relicense these
+components. See the [redistribution review](docs/REDISTRIBUTION.md) before
+redistributing source, browser bundles or server/native packages.
+
+The [versioned browser inventory](docs/licenses/browser-inventory.json) and
+notice file were generated from rendered modules. They are evidence, not a
+complete compliance certification; missing notices and embedded subdependencies
+still require review.
+
 ## Source-derived components
 
 - **shadcn/ui**: the UI component foundation under
   `artifacts/monad-feet/src/components/ui/` and the component sandbox is adapted
   from [shadcn/ui](https://github.com/shadcn-ui/ui), copyright shadcn, MIT.
   [Upstream license](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md).
+  The complete notice is retained in [shadcn license](docs/licenses/shadcn-ui-LICENSE.txt).
 - **Replit workspace and storage integration**: the workspace scaffold,
   artifact integration, storage helpers, and development tooling originate
   from Replit-provided templates/integrations and have been adapted for this app.
@@ -80,6 +98,8 @@ separator, slider, slot, switch, tabs, toast, toggle, toggle-group, and tooltip.
   Triay and contributors, SIL Open Font License 1.1.
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono): font by JetBrains
   and contributors, SIL Open Font License 1.1.
+- Full font notices are retained for [Bricolage Grotesque](docs/licenses/Bricolage-Grotesque-OFL.txt)
+  and [JetBrains Mono](docs/licenses/JetBrains-Mono-OFL.txt).
 - The app requests these fonts through Google Fonts. Google Fonts is a delivery
   service, not the author of these fonts.
 - The optional analytics integration uses [PostHog](https://posthog.com).

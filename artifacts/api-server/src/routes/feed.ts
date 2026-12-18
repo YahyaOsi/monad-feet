@@ -11,7 +11,7 @@ const router: IRouter = Router();
 router.get("/wallet/balance", async (req, res): Promise<void> => {
   const addr = req.headers["x-wallet-address"];
   const walletAddress = Array.isArray(addr) ? addr[0] : addr;
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   res.json({ walletAddress, monBalance: "0.00", mfeetBalance: "0.00" });
 });
 

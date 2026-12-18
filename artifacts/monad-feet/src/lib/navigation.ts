@@ -1,5 +1,5 @@
 import {
-  Home, Lock, Wallet, Trophy, User, Bell, Link2, Compass, Flame, Search, MessageCircle, Footprints,
+  Home, Lock, Wallet, Trophy, User, Bell, Link2, Compass, Flame, Search, MessageCircle, Footprints, ListChecks,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,6 +29,7 @@ export function getAppNavigation({
     { label: "Leaderboard", href: "/leaderboard", icon: Trophy },
     { label: "Messages", href: "/messages", icon: MessageCircle, badge: dmUnreadCount, badgeVariant: "red" },
     { label: "Onchain", href: "/chain", icon: Link2 },
+    { label: "Mint", href: "/mint", icon: ListChecks },
   ];
   return { primaryNav, secondaryNav };
 }

@@ -27,4 +27,11 @@ test("challenge is bound to address, origin and message and cannot be replayed",
   assert.equal(challengeUsable({ ...row, consumedAt: new Date(2) }, address, origin, message, new Date(3)), false);
   assert.equal(challengeUsable(row, address, origin, message, new Date(300001)), false);
   assert.match(message, /Chain ID: 143/);
+  assert.match(message, /^Sign in to MoFeet with your wallet\n/);
+  // Already-issued messages are checked against their stored signed bytes.
+  for (const prefix of ["Monad Feet wallet sign-in", "MoFeet wallet sign-in"]) {
+    const oldMessage = message.replace(/^[^\n]+/, prefix);
+    assert.equal(challengeUsable({ ...row, message: oldMessage }, address, origin, oldMessage, new Date(1)), true);
+    assert.equal(challengeUsable({ ...row, message: oldMessage }, address, origin, message, new Date(1)), false);
+  }
 });

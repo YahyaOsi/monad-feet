@@ -16,8 +16,9 @@ export function usePostLike(post: { id: number; onChainTxHash?: string | null; l
   const { toast } = useToast();
   const { likePostOnChain } = useContractActions();
   const id = post?.id ?? 0;
-  const count = useOnChainPostLikeCount(id);
-  const liked = useIsPostLikedOnChain(id, address);
+  const canRead = !!post?.onChainTxHash && !locked;
+  const count = useOnChainPostLikeCount(id, canRead);
+  const liked = useIsPostLikedOnChain(id, address, canRead);
   const [liking, setLiking] = useState(false);
   const mutex = useRef(false);
   const [confirmed, setConfirmed] = useState<{ id: number; wallet: string; count: number } | null>(null);
@@ -40,7 +41,7 @@ export function usePostLike(post: { id: number; onChainTxHash?: string | null; l
       const fresh = await liked.refetch();
       let txHash: string | null = null;
       if (fresh.data !== true) txHash = await likePostOnChain(id, undefined, assertCurrent);
-      if (!txHash && fresh.data !== true) throw new Error("Like was not confirmed. No off-chain like was saved.");
+      if (!txHash && fresh.data !== true) throw new Error("The like was not confirmed on Monad and was not saved.");
       assertCurrent();
       setConfirmed({ id, wallet: wallet.toLowerCase(), count: likeCount + (fresh.data === true ? 0 : 1) });
       const response = await fetch(`${BASE}/api/posts/${id}/like`, { method: "POST", credentials: "include",

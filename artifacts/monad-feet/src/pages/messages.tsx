@@ -21,6 +21,7 @@ import { usePresence } from "@/hooks/usePresence";
 import { useSubscriptionPayment } from "@/lib/useSubscriptionPayment";
 import { useDmInbox } from "@/hooks/useDmInbox";
 import { dmRequest, dmErrorMessage, parseDmUserId, type Conversation, type Message, type SubGateError } from "@/lib/dmState";
+import { ConversationListSkeleton, ThreadSkeleton } from "@/components/LoadingStates";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -130,7 +131,7 @@ function UserResultItem({
       </Avatar>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold break-words [overflow-wrap:anywhere]">{user.name ?? user.username ?? "Unknown"}</p>
-        <p className="text-xs text-muted-foreground break-all">@{user.username ?? "-"}</p>
+        {user.username && <p className="text-xs text-muted-foreground break-all">@{user.username}</p>}
       </div>
     </button>
   );
@@ -282,7 +283,7 @@ function MessagesInbox() {
   const toggleBlock = async () => {
     if (!thread || blockLoading) return;
     const { id, isBlocked } = thread.otherUser;
-    if (!isBlocked && !window.confirm("Block this member? Direct messages between you will stop. Existing messages, posts and on-chain records are not deleted. You can use Unblock to reverse this.")) return;
+    if (!isBlocked && !window.confirm("Block this member? Direct messages between you will stop. Existing messages, posts and records on Monad are not deleted. You can use Unblock to reverse this.")) return;
     setBlockLoading(true);
     setActionError(null);
     try {
@@ -548,9 +549,7 @@ function MessagesInbox() {
               {composing ? (
                 /* Search results */
                 searchLoading ? (
-                  <div className="flex items-center justify-center h-24">
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                  </div>
+                  <ConversationListSkeleton rows={3} />
                 ) : searchError ? (
                   <LoadError message={`Unable to search members: ${searchError}`} onRetry={() => setSearchRetry((n) => n + 1)} testId="status-dm-search-error" />
                 ) : searchQuery.trim() === "" ? (
@@ -579,9 +578,7 @@ function MessagesInbox() {
               ) : (
                 /* Normal conversation list */
                 loadingConvs ? (
-                  <div className="flex items-center justify-center h-24">
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                  </div>
+                  <ConversationListSkeleton />
                 ) : conversations.length === 0 && conversationsError ? null : conversations.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-full gap-3 p-6 text-center">
                     <MessageCircle className="h-10 w-10 text-muted-foreground/30" />
@@ -627,9 +624,7 @@ function MessagesInbox() {
                 <Button variant="ghost" className="md:hidden self-start m-2" onClick={() => setActiveUserId(null)} data-testid="button-back-loading-thread">
                   <ChevronLeft className="h-5 w-5" /> Conversations
                 </Button>
-                <div className="flex-1 flex items-center justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <ThreadSkeleton />
               </div>
             ) : subGate ? (
               <>
@@ -684,7 +679,7 @@ function MessagesInbox() {
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-muted-foreground">@{thread.otherUser.username ?? "-"}</span>
+                    {thread.otherUser.username && <span className="text-xs text-muted-foreground">@{thread.otherUser.username}</span>}
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <Button

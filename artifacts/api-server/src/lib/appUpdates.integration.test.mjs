@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { db, pool, usersTable, streaksTable, chainRewardClaimsTable, inviteCodesTable, badgesTable } from "@workspace/db";
+import { db, pool, usersTable, streaksTable, streakShieldsTable, chainRewardClaimsTable, inviteCodesTable, badgesTable, pointAwardsTable, notificationsTable } from "@workspace/db";
 import { saveVerifiedCheckin } from "./checkinClaims.ts";
 import { saveVerifiedGameReward } from "./gameRewards.ts";
 import { grantEarlyBetaBadges } from "./earlyBeta.ts";
@@ -37,7 +37,7 @@ test("isolated reward transactions preserve streaks, prevent replay and enforce 
     assert.equal((await db.select().from(badgesTable).where(eq(badgesTable.userId, ids[1]))).length, 0);
   } finally {
     if (ids.length) await db.transaction(async tx => {
-      for (const table of [chainRewardClaimsTable, streaksTable, badgesTable]) await tx.delete(table).where(inArray(table.userId, ids));
+      for (const table of [notificationsTable, pointAwardsTable, chainRewardClaimsTable, streakShieldsTable, streaksTable, badgesTable]) await tx.delete(table).where(inArray(table.userId, ids));
       await tx.delete(inviteCodesTable).where(inArray(inviteCodesTable.ownerId, ids));
       await tx.delete(usersTable).where(inArray(usersTable.id, ids));
     });

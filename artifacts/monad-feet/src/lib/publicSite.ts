@@ -28,6 +28,7 @@ export function useBetaStatus() {
 }
 
 export const PROJECT_SOCIALS = {
-  x: "https://x.com/MonadFeet",
+  x: "https://x.com/mofeetapp",
+  xHandle: "@mofeetapp",
   telegram: "https://t.me/MonadFeet",
 };

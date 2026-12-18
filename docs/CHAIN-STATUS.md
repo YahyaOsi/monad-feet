@@ -27,6 +27,12 @@ Game fees transfer entirely to the treasury. Every fifth lifetime purchase emits
 
 ## What has been checked
 
+- November 18, 2026 creator-payment recheck: live runtime and treasury matched;
+  read-only calls confirmed the split and continued one-wei underpayment gap.
+  Receipt, recovery, replay and authoritative access checks passed. See
+  [subscription verification](SUBSCRIPTION-VERIFICATION.md) for current
+  reproducible commands and the distinction between simulations and real payments.
+
 - Current social update: five receipt-test groups cover matching direct receipts, tampered chain/calldata/event evidence, and verified inner wallet calls. Authenticated synthetic development API checks reject publication without a receipt and with a nonexistent receipt, leave pending history unpublished, and return 405 for deletion, unlike, and unverified anchor updates. These fixtures are not mainnet settlement evidence.
 - CHOG Genesis ownership reads against Monad Mainnet confirmed holder and non-holder results. Signed-in browser checks and successful real-wallet publication/admission remain unverified because the injected test-wallet handshake did not complete.
 - 25 read-only mainnet simulations: correct/incorrect fees, all point sequences, limits, independent counters, UTC reset, registration requirement, treasury receipt/rejection, invite events, and separate streak behavior.

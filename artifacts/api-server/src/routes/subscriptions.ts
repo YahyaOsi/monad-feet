@@ -52,6 +52,11 @@ export async function verifyPayment(hash: string, subscriber: string, creator: s
     if (e instanceof Error && e.name === "TransactionReceiptNotFoundError") return null;
     throw e;
   });
+  if (receipt?.status === "reverted" && receipt.transactionHash.toLowerCase() === hash.toLowerCase() &&
+      receipt.to?.toLowerCase() === REGISTRY.toLowerCase() && receipt.from.toLowerCase() === subscriber) {
+    throw Object.assign(new Error("Payment reverted. No subscription was created; network gas may still have been charged. You can try again."),
+      { code: "TRANSACTION_REVERTED" });
+  }
   if (!receipt || receipt.status !== "success" || receipt.to?.toLowerCase() !== REGISTRY.toLowerCase() ||
       receipt.from.toLowerCase() !== subscriber) return null;
   const tx = await rpc.getTransaction({ hash: txHash });
@@ -113,7 +118,7 @@ async function shouldNotify(userId: number, type: string): Promise<boolean> {
 
 router.get("/subscriptions", async (req, res): Promise<void> => {
   const walletAddress = getWalletAddress(req);
-  if (!walletAddress) { res.status(400).json({ error: "Missing x-wallet-address header" }); return; }
+  if (!walletAddress) { res.status(400).json({ error: "Wallet address required" }); return; }
   const user = await getUserByWallet(walletAddress);
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -176,7 +181,7 @@ router.post("/subscriptions", async (req, res): Promise<void> => {
   if (!creator) { res.status(404).json({ error: "Creator not found" }); return; }
 
   const quoteId = req.body?.quoteId;
-  if (typeof quoteId !== "string") { res.status(400).json({ error: "Server-issued quote required" }); return; }
+  if (typeof quoteId !== "string") { res.status(400).json({ error: "A quote from the server is required" }); return; }
   const [quote] = await db.select().from(subscriptionQuotesTable).where(eq(subscriptionQuotesTable.id, quoteId));
   if (!quote || quote.subscriberId !== subscriber.id || quote.creatorId !== creatorId ||
       quote.subscriberWallet !== subscriber.walletAddress.toLowerCase() ||
@@ -207,7 +212,10 @@ router.post("/subscriptions", async (req, res): Promise<void> => {
   let expiresAt: Date | null;
   try {
     expiresAt = await verifyPayment(txHash, quote.subscriberWallet, quote.creatorWallet, price, quote);
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string }).code === "TRANSACTION_REVERTED") {
+      res.status(422).json({ error: (error as Error).message, code: "TRANSACTION_REVERTED" }); return;
+    }
     res.status(503).json({ error: "Monad payment verification unavailable or treasury changed; retry later" }); return;
   }
   if (!expiresAt) { res.status(422).json({ error: "Transaction is not a confirmed matching subscription payment" }); return; }
@@ -378,7 +386,7 @@ router.get("/private-posts", async (req, res): Promise<void> => {
 });
 
 router.post("/private-posts", async (req, res): Promise<void> => {
-  res.status(405).json({ error: "Exclusive posts also require a signed Monad transaction. Use /posts/prepare and receipt-verified /posts publication." });
+  res.status(405).json({ error: "Exclusive posts also require a signed Monad transaction. Prepare the post with /posts/prepare and publish with a verified receipt at /posts." });
 });
 
 export default router;

@@ -22,6 +22,17 @@ export const insertStreakSchema = createInsertSchema(streaksTable).omit({ id: tr
 export type InsertStreak = z.infer<typeof insertStreakSchema>;
 export type Streak = typeof streaksTable.$inferSelect;
 
+/** Immutable dated history of app point awards. Older lifetime balances are not inferred here. */
+export const pointAwardsTable = pgTable("point_awards", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  source: text("source").notNull(),
+  sourceRef: text("source_ref").notNull(),
+  points: integer("points").notNull(),
+  awardedAt: timestamp("awarded_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("point_awards_source_ref_unique").on(table.userId, table.source, table.sourceRef)]);
+
 export const badgesTable = pgTable("badges", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().references(() => usersTable.id),

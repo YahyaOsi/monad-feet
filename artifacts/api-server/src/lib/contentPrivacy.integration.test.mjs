@@ -43,11 +43,16 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       CREATE TABLE IF NOT EXISTS wallet_sessions(token_hash text PRIMARY KEY, wallet_address text NOT NULL, expires_at timestamptz NOT NULL);
       CREATE TABLE IF NOT EXISTS subscription_payments(tx_hash text PRIMARY KEY, subscriber_id integer NOT NULL REFERENCES users(id), creator_id integer NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL DEFAULT now());
     `);
+    const { ensurePublicationSchema } = await import("./publicationSchema.ts");
+    await ensurePublicationSchema();
     const { ObjectStorageService, ObjectNotFoundError } = await import("./objectStorage.ts");
     let downloads = 0, nextUpload = 0;
     const missing = new Set();
-    ObjectStorageService.prototype.getObjectEntityUploadURL = async () =>
-      `https://storage.googleapis.com/fixture-bucket/private/uploads/new-${++nextUpload}?signature=fixture`;
+    ObjectStorageService.prototype.uploadManagedImage = async (source) => {
+      let size = 0;
+      for await (const chunk of source) size += chunk.length;
+      return { objectPath: `/objects/uploads/new-${++nextUpload}`, size };
+    };
     ObjectStorageService.prototype.getObjectEntityFile = async path => {
       if (missing.has(path)) throw new ObjectNotFoundError();
       return { name: path };
@@ -55,9 +60,10 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
     ObjectStorageService.prototype.searchPublicObject = async path => ({
       name: path.startsWith("private/") ? path : `assets/${path}`, bucket: { name: "fixture-bucket" },
     });
-    ObjectStorageService.prototype.downloadObject = async () => {
+    ObjectStorageService.prototype.downloadObject = async file => {
       downloads++;
-      return new Response("PRIVATE_IMAGE_BYTES", { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
+      const body = file.name === "/objects/uploads/approved-teaser" ? "PUBLIC_TEASER_BYTES" : "PRIVATE_IMAGE_BYTES";
+      return new Response(body, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
     };
     const { default: app } = await import("../app.ts");
     server = app.listen(0, "127.0.0.1");
@@ -102,6 +108,99 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       const text = await response.text();
       return { status: response.status, text, headers: response.headers, json: () => JSON.parse(text) };
     }
+    await t.test("sitemaps expose only verified canonical creators and confirmed free post URLs", async () => {
+      const stamp = "2026-10-01T01:02:03.000Z";
+      const { rows: [draft] } = await pool.query(
+        "INSERT INTO posts(content,author_id,is_paid) VALUES('HIDDEN_SITEMAP_SECRET',$1,false) RETURNING id", [owner.id]);
+      const { rows: [legacy] } = await pool.query(
+        "INSERT INTO users(wallet_address,username) VALUES($1,'legacy_sitemap') RETURNING id",
+        [`0x${randomBytes(20).toString("hex")}`]);
+      const { rows: [legacyPost] } = await pool.query(
+        "INSERT INTO posts(content,author_id,chain_verified_at) VALUES('LEGACY_SECRET',$1,now()) RETURNING id", [legacy.id]);
+      const { rows: [mismatch] } = await pool.query(
+        "INSERT INTO users(wallet_address,username,registration_tx_hash) VALUES($1,'mismatch_sitemap',$2) RETURNING id",
+        [`0x${randomBytes(20).toString("hex")}`, `0x${randomBytes(32).toString("hex")}`]);
+      await pool.query("INSERT INTO verified_registrations(user_id,tx_hash) VALUES($1,$2)",
+        [mismatch.id, `0x${randomBytes(32).toString("hex")}`]);
+      await pool.query("INSERT INTO posts(content,author_id,chain_verified_at) VALUES('MISMATCH_SECRET',$1,now())", [mismatch.id]);
+      try {
+        await pool.query("UPDATE posts SET created_at=$1 WHERE id=$2", [stamp, publicPost.id]);
+        const anon = await request("/public/sitemap?kind=posts", null);
+        assert.equal(anon.status, 200, anon.text);
+        assert.deepEqual((await request("/public/sitemap?kind=posts", owner)).json(), anon.json());
+        assert.deepEqual((await request("/public/sitemap?kind=posts", subscriber)).json(), anon.json());
+        assert.ok(anon.json().entries.some(e => e.path === `/post/${publicPost.id}` && e.lastmod === stamp));
+        for (const id of [paid.id, draft.id, legacyPost.id]) {
+          assert.ok(!anon.json().entries.some(e => e.path === `/post/${id}`));
+        }
+        assert.match(anon.headers.get("cache-control"), /no-store/);
+        const profiles = await request("/public/sitemap?kind=profiles", null);
+        assert.equal(profiles.status, 200, profiles.text);
+        assert.ok(profiles.json().entries.some(e => e.path === "/profile/privacy_0"));
+        assert.ok(!profiles.text.includes("legacy_sitemap") && !profiles.text.includes("mismatch_sitemap"));
+        assert.deepEqual((await request("/public/sitemap?kind=profiles", owner)).json(), profiles.json());
+        for (const entry of [...profiles.json().entries, ...anon.json().entries]) {
+          assert.deepEqual(Object.keys(entry).sort(), ["lastmod", "path"]);
+        }
+        assert.doesNotMatch(anon.text + profiles.text, /SECRET|wallet|email|subscriber|image|content|0x/);
+        // Normalized duplicate handles use numeric canonical routes, as public profiles do.
+        await pool.query("UPDATE users SET username=' PRIVACY_0 ' WHERE id=$1", [subscriber.id]);
+        const ambiguous = await request("/public/sitemap?kind=profiles", null);
+        assert.ok(ambiguous.json().entries.some(e => e.path === `/profile/${owner.id}`));
+        await pool.query("UPDATE users SET username='privacy_1' WHERE id=$1", [subscriber.id]);
+        const reserved = await pool.query("UPDATE users SET username='me' WHERE id=$1 RETURNING id", [owner.id]);
+        assert.ok(reserved.rowCount);
+        assert.ok((await request("/public/sitemap?kind=profiles", null)).json().entries.some(e => e.path === `/profile/${owner.id}`));
+        await pool.query("UPDATE users SET username='privacy_0' WHERE id=$1", [owner.id]);
+        const before = (await request("/public/sitemap?kind=posts", null)).json().entries.length;
+        const inserted = await pool.query(`INSERT INTO posts(content,author_id,chain_verified_at)
+          SELECT 'SITEMAP_FIXTURE',$1,now() FROM generate_series(1,501) RETURNING id`, [owner.id]);
+        try {
+          const first = (await request("/public/sitemap?kind=posts&page=1", null)).json().entries;
+          const second = (await request("/public/sitemap?kind=posts&page=2", null)).json().entries;
+          assert.equal(first.length, 500);
+          assert.equal(second.length, before + 1);
+          assert.equal(new Set([...first, ...second].map(e => e.path)).size, before + 501);
+          assert.equal((await request("/public/sitemap?kind=index", null)).json().pages.posts, 2);
+          assert.deepEqual((await request("/public/sitemap?kind=posts&page=100", null)).json().entries, []);
+        } finally { await pool.query("DELETE FROM posts WHERE id=ANY($1::integer[])", [inserted.rows.map(r => r.id)]); }
+        for (const query of ["", "kind=private", "kind=posts&page=0", "kind=posts&page=101",
+          "kind=posts&page=1.5", "kind=index&page=2", "kind=posts&page=1&page=2"]) {
+          assert.equal((await request(`/public/sitemap?${query}`, null)).status, 400, query);
+        }
+      } finally {
+        await pool.query("UPDATE users SET username='privacy_0' WHERE id=$1", [owner.id]);
+        await pool.query("UPDATE users SET username='privacy_1' WHERE id=$1", [subscriber.id]);
+        await pool.query("DELETE FROM posts WHERE id=$1 OR author_id=ANY($2::integer[])", [draft.id, [legacy.id, mismatch.id]]);
+        await pool.query("DELETE FROM verified_registrations WHERE user_id=$1", [mismatch.id]);
+        await pool.query("DELETE FROM users WHERE id=ANY($1::integer[])", [[legacy.id, mismatch.id]]);
+      }
+    });
+    await t.test("founding badges require an explicit cutoff and matching pre-cutover registration evidence", async () => {
+      const { grantFoundingMemberBadge, readFoundingCutover } = await import("./foundingMember.ts");
+      const date = (s) => readFoundingCutover(`2026-10-${s}T00:00:00Z`);
+      assert.equal(readFoundingCutover(undefined), null);
+      assert.equal(readFoundingCutover("2026-02-30T00:00:00Z"), null);
+      assert.equal(readFoundingCutover("2026-10-10"), null);
+      const cutoff = date("10"), now = date("11"), before = date("09");
+      await pool.query("UPDATE users SET created_at=$1 WHERE id=ANY($2::integer[])", [before, [owner.id, subscriber.id, outsider.id]]);
+      await pool.query("UPDATE verified_registrations SET verified_at=$1 WHERE user_id=$2", [before, owner.id]);
+      await pool.query("UPDATE verified_registrations SET verified_at=$1 WHERE user_id=$2", [cutoff, subscriber.id]);
+      await pool.query("UPDATE verified_registrations SET verified_at=$1, tx_hash=$2 WHERE user_id=$3", [before, `0x${randomBytes(32).toString("hex")}`, outsider.id]);
+      await grantFoundingMemberBadge(owner.id, null, now);
+      await grantFoundingMemberBadge(owner.id, cutoff, before);
+      assert.equal((await pool.query("SELECT id FROM badges WHERE badge_type='og_founding_member'")).rows.length, 0);
+      await Promise.all([
+        grantFoundingMemberBadge(owner.id, cutoff, now),
+        grantFoundingMemberBadge(owner.id, cutoff, now),
+        grantFoundingMemberBadge(subscriber.id, cutoff, now),
+        grantFoundingMemberBadge(outsider.id, cutoff, now),
+      ]);
+      const result = await pool.query("SELECT user_id, label FROM badges WHERE badge_type='og_founding_member'");
+      assert.deepEqual(result.rows, [{ user_id: owner.id, label: "OG Founding Member" }]);
+      // Restore the ordinary access evidence for the remaining fixture cases.
+      await pool.query("UPDATE verified_registrations v SET tx_hash=u.registration_tx_hash FROM users u WHERE u.id=v.user_id AND u.id=$1", [outsider.id]);
+    });
     await t.test("signed sessions and legacy registration hashes alone never authorize content", async () => {
       // Isolated fixture only: keep its legacy users.registration_tx_hash intact.
       const unverified = people[people.length - 1];
@@ -121,6 +220,7 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
         assert.equal(post.json().content, "");
         assert.equal(post.json().imageUrl, null);
         assert.equal(post.json().isSubscribedToAuthor, false);
+        assert.equal((await request("/posts?view=subscribed", unverified)).status, 401);
         assert.equal((await request("/storage/objects/uploads/legacy", unverified)).status, 403);
         assert.equal(downloads, before);
       } finally {
@@ -187,11 +287,25 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       assert.equal((await request(`/posts/${paid.id}/comments`)).status, 403);
       assert.equal((await request(`/posts/${paid.id}/comments`, subscriber)).status, 200);
     });
-    await t.test("anonymous share reads are narrow, filter posts by author, and redact profile email", async () => {
-      assert.equal((await request("/posts", null)).status, 401);
-      assert.equal((await request("/posts?authorId=invalid", null)).status, 401);
-      assert.equal((await request("/posts?authorId=0", null)).status, 401);
-      assert.equal((await request("/posts?authorId=2147483648", null)).status, 401);
+    await t.test("anonymous discovery and profiles expose only public fields and confirmed public projections", async () => {
+      const global = await request("/posts", null);
+      assert.equal(global.status, 200, global.text);
+      assert.doesNotMatch(global.text, /PAID_SECRET|\/objects\/uploads\/legacy/);
+      assert.match(global.headers.get("cache-control"), /no-store/);
+      assert.equal((await request("/posts?authorId=invalid", null)).status, 400);
+      assert.equal((await request("/posts?authorId=0", null)).status, 400);
+      assert.equal((await request("/posts?authorId=2147483648", null)).status, 400);
+      assert.equal((await request("/posts?view=subscribed", null)).status, 401);
+      assert.equal((await request("/posts?view=subscribed", expired)).json().total, 0);
+      const following = await request("/posts?view=subscribed", subscriber);
+      assert.equal(following.status, 200, following.text);
+      assert.ok(following.json().posts.every(p => p.authorId === owner.id));
+      assert.ok(following.json().posts.some(p => p.id === paid.id && p.content === "PAID_SECRET" &&
+        Date.parse(p.accessExpiresAt) > Date.now()));
+      const exclusive = await request("/posts?view=exclusive", null);
+      assert.equal(exclusive.status, 200, exclusive.text);
+      assert.ok(exclusive.json().posts.every(p => p.isPaid && p.content === "" && p.imageUrl === null &&
+        p.accessExpiresAt === undefined && p.onChainTxHash === null));
       assert.equal((await request("/posts/2147483648", null)).status, 401);
       assert.equal((await request("/users/2147483648", null)).status, 401);
       assert.equal((await request("/posts?authorId=2147483648")).status, 400);
@@ -216,10 +330,20 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
 
       const publicProfile = await request(`/users/${owner.id}`, null);
       assert.equal(publicProfile.status, 200, publicProfile.text);
-      assert.equal(publicProfile.json().email, null);
-      assert.equal(publicProfile.json().walletAddress, owner.wallet);
+      assert.equal(publicProfile.json().email, undefined);
+      assert.equal(publicProfile.json().walletAddress, null);
+      assert.equal(publicProfile.json().registrationTxHash, undefined);
+      assert.equal(publicProfile.json().streakPoints, undefined);
+      const handle = await request("/public/profiles/Privacy_0", null);
+      assert.equal(handle.status, 200, handle.text);
+      assert.equal(handle.json().canonicalHandle, "privacy_0");
+      assert.equal(handle.json().activeSubscriberCount, 1);
+      assert.equal((await request("/public/profiles/me", null)).status, 404);
       assert.equal((await request(`/users/${owner.id}`, owner)).json().email, ownerEmail);
-      assert.equal((await request(`/users/${owner.id}`, outsider)).json().email, null);
+      assert.equal((await request(`/users/${owner.id}`, outsider)).json().email, undefined);
+      const featured = await request("/public/featured-creators", null);
+      assert.equal(featured.status, 200, featured.text);
+      assert.equal(featured.json().find(creator => creator.id === owner.id)?.activeSubscriberCount, 1);
 
       const price = await request(`/subscriptions/price/${owner.id}`, null);
       assert.equal(price.status, 200, price.text);
@@ -241,6 +365,55 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       assert.equal(downloads, before);
       assert.equal((await request("/storage/objects/uploads/public", null)).status, 200);
       assert.equal((await request("/storage/public-objects/logo.png", null)).status, 200);
+    });
+    await t.test("text-only drafts and distinctly bound teaser media cannot expose originals before or after publication", async () => {
+      const { postCommitment } = await import("./socialChain.ts");
+      const { bindNewImage } = await import("./contentPrivacy.ts");
+      const teaserPath = "/objects/uploads/approved-teaser";
+      const originalPath = "/objects/uploads/draft-original";
+      await pool.query("INSERT INTO media_objects(object_path,owner_id,visibility) VALUES($1,$3,'unbound'),($2,$3,'unbound')",
+        [teaserPath, originalPath, owner.id]);
+      const payload = { content: "DRAFT_BODY_PRIVATE", isPaid: true, teaserText: "PUBLIC_APPROVED_TEASER",
+        teaserImageUrl: `/api/storage${teaserPath}` };
+      const draft = await request("/posts/prepare", owner, "POST", payload);
+      assert.equal(draft.status, 200, draft.text);
+      const prepared = draft.json();
+      assert.equal(prepared.imageUrl, "");
+      assert.equal(prepared.contentUri, postCommitment(prepared.postId, owner.wallet, payload.content, "", true,
+        { text: payload.teaserText, imageUrl: payload.teaserImageUrl }));
+      assert.equal((await request("/posts/prepare", owner, "POST", {})).status, 400);
+      for (const data of [
+        { ...payload, isPaid: false },
+        { ...payload, teaserText: payload.content },
+        { ...payload, teaserText: `https://example.invalid${originalPath}` },
+        { ...payload, imageUrl: teaserPath },
+      ]) assert.equal((await request("/posts/prepare", owner, "POST", data)).status, 400);
+      assert.equal((await request("/posts/prepare", outsider, "POST", payload)).status, 400);
+      assert.equal((await request(`/posts/${prepared.postId}`, null)).status, 404);
+      await bindNewImage(originalPath, owner.id, "private");
+      await bindNewImage(teaserPath, owner.id, "teaser");
+      assert.equal((await request(`/storage${teaserPath}`, null)).status, 403);
+      assert.equal((await request(`/storage${originalPath}`, subscriber)).status, 403);
+      // Synthetic receipt-backed rows are fixture-only. Do not submit transactions.
+      await pool.query("UPDATE posts SET teaser_text=$1,teaser_image_url=$2 WHERE id=$3",
+        [payload.teaserText, payload.teaserImageUrl, paid.id]);
+      const teaser = await request(`/storage${teaserPath}`, null);
+      assert.equal(teaser.status, 200, teaser.text);
+      assert.equal(teaser.text, "PUBLIC_TEASER_BYTES");
+      assert.match(teaser.headers.get("cache-control"), /no-store/);
+      for (const person of [null, outsider, expired, unpaid]) {
+        const drop = await request(`/posts/${paid.id}`, person);
+        assert.match(drop.text, /PUBLIC_APPROVED_TEASER/);
+        assert.doesNotMatch(drop.text, /PAID_SECRET|uploads\/legacy|accessExpiresAt/);
+      }
+      assert.equal((await request(`/posts/${paid.id}`, owner)).json().content, "PAID_SECRET");
+      assert.equal((await request(`/posts/${paid.id}`, subscriber)).json().content, "PAID_SECRET");
+      const edit = await request("/users/me", owner, "PUT", {
+        walletAddress: owner.wallet, subscriptionDescription: "A public description of what’s included.",
+      });
+      assert.equal(edit.status, 200, edit.text);
+      assert.equal((await request("/public/profiles/privacy_0", null)).json().subscriptionDescription,
+        "A public description of what’s included.");
     });
     await t.test("unrelated private, account, search and write routes stay authenticated", async () => {
       const protectedReads = [
@@ -271,7 +444,7 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
         ["POST", `/posts/${publicPost.id}/comments`],
         ["DELETE", `/comments/${publicComment.id}`],
         ["POST", "/private-posts"],
-        ["POST", "/storage/uploads/request-url"],
+        ["PUT", "/storage/uploads"],
         ["POST", "/subscriptions"],
         ["POST", "/subscriptions/quote"],
         ["PUT", "/subscriptions/price"],
@@ -305,14 +478,27 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       assert.equal(downloads, before);
     });
     await t.test("trusted upload owner, unbound access, cross-owner forgery and immutable visibility", async () => {
-      const upload = await request("/storage/uploads/request-url", owner, "POST", { name: "photo.png", size: 1, contentType: "image/png", ownerId: outsider.id, visibility: "public" });
-      assert.equal(upload.status, 200, upload.text);
-      const path = upload.json().objectPath;
+      const putImage = (contentType, name = "photo.png") => fetch(`${base}/api/storage/uploads`, {
+        method: "PUT",
+        headers: { cookie: `mf_session=${owner.token}`, origin: base, "content-type": contentType,
+          "x-upload-name": name, "x-owner-id": String(outsider.id), "x-visibility": "public" },
+        body: Buffer.from("fixture"),
+      });
+      const beforeUpload = nextUpload;
+      const rejected = await putImage("image/svg+xml");
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(nextUpload, beforeUpload);
+      const upload = await putImage("image/png");
+      assert.equal(upload.status, 201);
+      const path = (await upload.json()).objectPath;
       const { rows: [binding] } = await pool.query("SELECT * FROM media_objects WHERE object_path=$1", [path]);
       assert.equal(binding.owner_id, owner.id);
       assert.equal(binding.visibility, "unbound");
       assert.equal((await request(`/storage${path}`)).status, 403);
-      assert.equal((await request(`/storage${path}`, owner)).status, 200);
+      const ownedImage = await request(`/storage${path}`, owner);
+      assert.equal(ownedImage.status, 200);
+      assert.equal(ownedImage.headers.get("content-security-policy"), "sandbox; default-src 'none'");
       const create = (person, imageUrl, isPaid) => request("/posts/prepare", person, "POST", { content: "NEW_SECRET", imageUrl, isPaid });
       assert.equal((await request("/posts", owner, "POST", { authorWalletAddress: owner.wallet, content: "NEW_SECRET", imageUrl: path, isPaid: true })).status, 400);
       assert.equal((await create(outsider, path, false)).status, 400);
@@ -327,15 +513,19 @@ test("production HTTP handlers: paid content, provenance, aliases, deletion and 
       assert.equal((await create(outsider, "https://another.invalid/api/storage/objects/uploads/legacy", false)).status, 400);
       assert.equal((await create(owner, "https://external.invalid/private.png?alias=1", false)).status, 400);
       assert.equal((await request("/private-posts", outsider, "POST", { creatorWalletAddress: outsider.wallet, content: "claim", imageUrl: path })).status, 405);
-      const secondUpload = await request("/storage/uploads/request-url", owner, "POST", { name: "other.png", size: 1, contentType: "image/png" });
+      const secondUpload = await putImage("image/png", "other.png");
+      assert.equal(secondUpload.status, 201);
+      const secondPath = (await secondUpload.json()).objectPath;
       const race = await Promise.allSettled([
-        bindNewImage(secondUpload.json().objectPath, owner.id, "private"),
-        bindNewImage(secondUpload.json().objectPath, owner.id, "public"),
+        bindNewImage(secondPath, owner.id, "private"),
+        bindNewImage(secondPath, owner.id, "public"),
       ]);
       assert.deepEqual(race.map(r => r.status).sort(), ["fulfilled", "rejected"]);
     });
     await t.test("private-post and GCS legacy references override public aliases without relabeling", async () => {
       await pool.query("INSERT INTO posts(content,image_url,author_id,is_paid) VALUES('alias','/objects/uploads/private-post',$1,false),('GCS_SECRET','https://storage.googleapis.com/fixture-bucket/private/uploads/gcs',$1,true)", [owner.id]);
+      assert.equal((await request("/storage/objects/uploads/gcs", subscriber)).status, 403);
+      await pool.query("UPDATE posts SET chain_verified_at=now() WHERE content='GCS_SECRET'");
       for (const path of ["/storage/objects/uploads/private-post", "/storage/objects/uploads/gcs"]) {
         const before = downloads;
         assert.equal((await request(path)).status, 403);

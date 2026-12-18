@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { requestCapacity } from "./requestCapacity";
+import { completeCapacityWork, requestCapacity } from "./requestCapacity";
 
-test("bounds concurrency and releases once on finish/close", () => {
+test("bounds active work and retains capacity after a client disconnect", () => {
   const gate = requestCapacity(1);
   function response() {
     return Object.assign(new EventEmitter(), {
@@ -11,6 +11,8 @@ test("bounds concurrency and releases once on finish/close", () => {
       setHeader(k: string, v: string) { this.headers[k] = v; },
       status(code: number) { this.statusCode = code; return this; },
       json(body: unknown) { this.body = body; return this; },
+      send(body: unknown) { this.body = body; return this; },
+      end() { return this; },
     });
   }
   let admitted = 0;
@@ -19,11 +21,16 @@ test("bounds concurrency and releases once on finish/close", () => {
   const busy = response(); enter(busy);
   assert.equal(busy.statusCode, 503);
   assert.equal(busy.headers["Retry-After"], "3");
-  first.emit("finish"); first.emit("close");
+  first.emit("close");
+  const disconnected = response(); enter(disconnected);
+  assert.equal(disconnected.statusCode, 503, "disconnected work remains counted");
+  first.json({ done: true });
   const second = response(); enter(second);
-  enter(response());
   assert.equal(admitted, 2);
   second.emit("close");
+  const ongoing = response(); enter(ongoing);
+  assert.equal(ongoing.statusCode, 503);
+  completeCapacityWork(second as never);
   enter(response());
   assert.equal(admitted, 3);
 });

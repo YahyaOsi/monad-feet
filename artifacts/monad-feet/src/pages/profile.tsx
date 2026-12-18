@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
-import { useParams } from "wouter";
+import { useState, useEffect, useRef } from "react";
+import { useParams, useSearch } from "wouter";
 import { useUser } from "@/context/UserContext";
-import { useGetUser, useListPosts, useListBadges, useGetCreatorSubscriptionPrice, useGetCreatorAnalytics, useUpdateMe, useListSubscriptions, getListSubscriptionsQueryKey } from "@workspace/api-client-react";
+import { useGetPublicProfile, getGetPublicProfileQueryKey, useListPosts, useListBadges, useGetCreatorSubscriptionPrice, useGetCreatorAnalytics, useUpdateMe, useListSubscriptions, getListSubscriptionsQueryKey } from "@workspace/api-client-react";
 import { useContractActions } from "@/lib/useContractActions";
 import { useSubscriptionPayment } from "@/lib/useSubscriptionPayment";
 import { Slider } from "@/components/ui/slider";
@@ -30,14 +30,17 @@ import {
   ComposedChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
 import { format } from "date-fns";
-import { useOnChainUser, useIsSubscribedOnChain } from "@/lib/useOnChain";
-import { useAccount } from "wagmi";
+import { useOnChainUser } from "@/lib/useOnChain";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetUserQueryKey, getListPostsQueryKey, getListBadgesQueryKey, getGetCreatorSubscriptionPriceQueryKey, getGetCreatorAnalyticsQueryKey } from "@workspace/api-client-react";
 import { CONTRACT_DEPLOYED } from "@/lib/contract";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { trackProductEvent } from "@/lib/analytics";
+import { readShareIntent, safeShareReturnPath, withoutShareIntent, type ShareIntent } from "@/lib/shareNavigation";
+import { publicProfilePath } from "../../../../lib/db/src/publicProfilePath.ts";
+import { ProfileSkeleton } from "@/components/LoadingStates";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -48,16 +51,33 @@ type SubState = "idle" | "signing" | "syncing" | "done" | "error";
 // verifies the treasury, transaction receipt, creator, and exact listed price.
 const CHAIN_PAYMENTS_ENABLED = true;
 
-export default function Profile({ promptLogin }: { promptLogin: () => void }) {
+export default function Profile({ promptLogin }: { promptLogin: (intent?: ShareIntent) => void }) {
   const params = useParams();
-  const userId = Number(params.userId);
-  const [, navigate] = useLocation();
+  const slug = params.userId ?? "";
+  const [location, navigate] = useLocation();
+  const search = useSearch();
   const { toast } = useToast();
   const { user: currentUser } = useUser();
   const viewerScope = currentUser ? `${currentUser.id}:${currentUser.walletAddress.toLowerCase()}` : "guest";
-  const { address } = useAccount();
   const queryClient = useQueryClient();
+  const { data: profile, isLoading, isError: profileError, error: profileQueryError, refetch: refetchProfile } = useGetPublicProfile(slug, {
+    query: { enabled: !!safeShareReturnPath(`/profile/${slug}`),
+      queryKey: [...getGetPublicProfileQueryKey(slug), viewerScope] },
+    request: { credentials: currentUser ? "include" : "omit" },
+  });
+  const userId = profile?.id ?? 0;
+  const canonicalPath = profile ? publicProfilePath(userId, profile.canonicalHandle) : null;
   const isOwnProfile = currentUser?.id === userId;
+  const subscribeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (canonicalPath && canonicalPath !== location) {
+      navigate(safeShareReturnPath(`${canonicalPath}?${search}`) ?? canonicalPath, { replace: true });
+    } else if (currentUser && canonicalPath && readShareIntent(location, search)?.intent === "subscribe") {
+      // Restore focus, never invoke checkout on return.
+      subscribeButton.current?.focus();
+      navigate(withoutShareIntent(location, search), { replace: true });
+    }
+  }, [canonicalPath, currentUser, location, search, navigate]);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
   const [blockLoading, setBlockLoading] = useState(false);
@@ -65,6 +85,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
   const [editName, setEditName] = useState("");
   const [editUsername, setEditUsername] = useState("");
   const [editBio, setEditBio] = useState("");
+  const [editSubscriptionDescription, setEditSubscriptionDescription] = useState("");
   const [editAvatarUrl, setEditAvatarUrl] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [postsPagination, setPostsPagination] = useState<{ profileId: number; cursor: number | null }>({
@@ -75,10 +96,10 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
   const [userPosts, setUserPosts] = useState<import("@workspace/api-client-react").Post[]>([]);
 
   const shareProfile = async () => {
-    const url = new URL(`${BASE}/profile/${userId}`, window.location.origin).href;
+    const url = new URL(`${BASE}${canonicalPath ?? `/profile/${userId}`}`, window.location.origin).href;
     if (navigator.share) {
       try {
-        await navigator.share({ title: `${profile?.name ?? "Monad Feet"} on Monad Feet`, url });
+        await navigator.share({ title: `${profile?.name ?? "MoFeet"} on MoFeet`, url });
         toast({ title: "Profile link sent to your device for sharing" });
         return;
       } catch (error) {
@@ -116,7 +137,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
 
   const toggleBlock = async () => {
     if (!currentUser) { promptLogin(); return; }
-    if (!isBlocked && !window.confirm("Block this member? Direct messages between you will be stopped. This does not delete posts or on-chain records. You can unblock them from this profile.")) return;
+    if (!isBlocked && !window.confirm("Block this member? Direct messages between you will be stopped. This does not delete posts or records on Monad. You can unblock them from this profile.")) return;
     setBlockLoading(true);
     const wallet = localStorage.getItem("mf_wallet_address") ?? "";
     try {
@@ -135,13 +156,6 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     }
   };
 
-  const { data: profile, isLoading, isError: profileError, error: profileQueryError } = useGetUser(userId, {
-    query: {
-      enabled: Number.isSafeInteger(userId) && userId > 0,
-      queryKey: [...getGetUserQueryKey(userId), viewerScope],
-    },
-    request: { credentials: currentUser ? "include" : "omit" },
-  });
   const authorParams = {
     authorId: userId,
     ...(postsCursor !== null ? { cursor: postsCursor } : {}),
@@ -150,6 +164,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     query: {
       enabled: Number.isSafeInteger(userId) && userId > 0,
       queryKey: [...getListPostsQueryKey(authorParams), viewerScope],
+      refetchInterval: currentUser ? 15_000 : false,
     },
     request: { credentials: currentUser ? "include" : "omit" },
   });
@@ -183,9 +198,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
   const activeSub = (mySubs ?? []).find((s) => {
     if (s.creatorId !== userId) return false;
     const ext = s as typeof s & { status?: string | null; verified?: boolean | null };
-    const statusOk = !ext.status || ext.status.toUpperCase() === "ACTIVE";
-    const verifiedOk = ext.verified === undefined || ext.verified === null ? !!s.txHash : ext.verified;
-    return statusOk && verifiedOk && new Date(s.expiresAt).getTime() > nowTick;
+    return ext.status?.toUpperCase() === "ACTIVE" && ext.verified === true && new Date(s.expiresAt).getTime() > nowTick;
   });
   const subDaysLeft = activeSub ? Math.max(0, Math.ceil((new Date(activeSub.expiresAt).getTime() - nowTick) / 86_400_000)) : 0;
   const { data: subPrice, isLoading: subPriceLoading, isError: subPriceError } = useGetCreatorSubscriptionPrice(userId, {
@@ -193,22 +206,19 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
   });
   const { data: analytics } = useGetCreatorAnalytics(userId, {
     query: {
-      enabled: (isOwnProfile || analyticsOpen) && !!userId,
+      enabled: isOwnProfile && analyticsOpen && !!userId,
       queryKey: [...getGetCreatorAnalyticsQueryKey(userId), viewerScope],
     },
   });
   usePageMetadata(
-    profile?.name ? `${profile.name} (@${profile.username}) on Monad Feet` : "Monad Feet profile",
-    profile?.bio || `View ${profile?.name ?? "this creator"}'s public Monad Feet profile and posts.`,
+    profile?.name ? `${profile.name} (@${profile.username}) on MoFeet` : "MoFeet profile",
+    profile?.subscriptionDescription || `View ${profile?.name ?? "this creator"}'s public MoFeet profile and posts.`,
+    !!profile,
   );
 
   // On-chain reads
-  const { data: onChainUser, isLoading: chainLoading } = useOnChainUser(
+  const { data: onChainUser, isLoading: chainLoading, isError: chainError } = useOnChainUser(
     profile?.walletAddress as `0x${string}` | undefined
-  );
-  const { data: isSubscribedOnChain } = useIsSubscribedOnChain(
-    address,
-    !isOwnProfile ? (profile?.walletAddress as `0x${string}` | undefined) : undefined
   );
 
   const { contractDeployed, updateProfileOnChain } = useContractActions();
@@ -248,6 +258,9 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
         throw new Error(err.error ?? "Failed to save price");
       }
       queryClient.invalidateQueries({ queryKey: getGetUserQueryKey(userId) });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/profiles"] });
+      queryClient.invalidateQueries({ queryKey: getGetPublicProfileQueryKey(slug) });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/featured-creators"] });
       queryClient.invalidateQueries({ queryKey: getGetCreatorSubscriptionPriceQueryKey(userId) });
       setPriceSaved(true);
       setTimeout(() => setPriceOpen(false), 1200);
@@ -265,6 +278,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     setEditName(profile.name ?? "");
     setEditUsername(profile.username ?? "");
     setEditBio(profile.bio ?? "");
+    setEditSubscriptionDescription(profile.subscriptionDescription ?? "");
     setEditAvatarUrl(profile.avatarUrl ?? "");
     setEditError(null);
     setEditStep("idle");
@@ -284,6 +298,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
           name: editName.trim(),
           username: editUsername.trim(),
           bio: editBio.trim() || null,
+          subscriptionDescription: editSubscriptionDescription.trim() || null,
           avatarUrl: editAvatarUrl.trim() || null,
         },
       });
@@ -301,6 +316,8 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
 
       setEditStep("done");
       queryClient.invalidateQueries({ queryKey: getGetUserQueryKey(userId) });
+      queryClient.invalidateQueries({ queryKey: getGetPublicProfileQueryKey(slug) });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/featured-creators"] });
       setTimeout(() => { setEditOpen(false); setEditStep("idle"); }, 800);
     } catch (err) {
       setEditError((err as Error)?.message ?? "Failed to save changes");
@@ -314,7 +331,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     Number.isFinite(subPrice.pricePerMonth) && subPrice.pricePerMonth > 0;
 
   const handleSubscribe = async () => {
-    if (!currentUser) { promptLogin(); return; }
+    if (!currentUser) { promptLogin("subscribe"); return; }
     if (!hasValidSubPrice || !currentUser || !profile) return;
     if (paidSubscriptionsBlocked) return;
     setSubError(null);
@@ -323,6 +340,9 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     try {
       if (!await paySubscription(userId)) { setSubState("idle"); return; }
       queryClient.invalidateQueries({ queryKey: getGetUserQueryKey(userId) });
+      queryClient.invalidateQueries({ queryKey: getGetPublicProfileQueryKey(slug) });
+      queryClient.invalidateQueries({ queryKey: getListPostsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/featured-creators"] });
       queryClient.invalidateQueries({ queryKey: getListSubscriptionsQueryKey() });
       setSubState("done");
     } catch (e: unknown) {
@@ -331,15 +351,19 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
     }
   };
 
-  if (isLoading) return <div className="py-12 text-center" role="status">Loading profile…</div>;
+  if (isLoading) return <ProfileSkeleton onRetry={() => void refetchProfile()} />;
   const profileNotFound = (profileQueryError as { status?: number } | null)?.status === 404;
-  if (profileError && !profileNotFound) return <div className="py-12 text-center space-y-3"><p role="alert">Could not load this profile. Please try again.</p></div>;
+  if (profileError && !profileNotFound) return <div className="py-12 text-center space-y-3"><p role="alert">Could not load this profile.</p><Button variant="outline" onClick={() => void refetchProfile()}>Retry</Button></div>;
   if (!profile) return <div className="py-12 text-center">Profile not found.</div>;
 
   const isSubPending = subState === "signing" || subState === "syncing";
   const onChainRegistered = onChainUser?.[0] === true;
   const onChainStreakFromChain = onChainUser?.[6] ? Number(onChainUser[6]) : null;
-  const onChainPointsFromChain = onChainUser?.[5] ? Number(onChainUser[5]) : null;
+  const contractPointsAvailable = !chainLoading && !chainError && onChainUser !== undefined;
+  const onChainPointsFromChain = contractPointsAvailable ? BigInt(onChainUser[5]) : null;
+  const combinedPoints = onChainPointsFromChain === null
+    ? null
+    : BigInt(profile.streakPoints ?? 0) + onChainPointsFromChain;
 
   const subLabel = () => {
     if (subState === "signing") return "Sign transaction...";
@@ -364,12 +388,12 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
             <div className="w-full">
               <div className="flex items-center justify-center gap-2 flex-wrap">
                 <h1 className="text-2xl font-bold max-w-full break-words [overflow-wrap:anywhere]">{profile.name}</h1>
-                {CONTRACT_DEPLOYED && !chainLoading && onChainRegistered && (
+                {isOwnProfile && CONTRACT_DEPLOYED && !chainLoading && onChainRegistered && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 border border-violet-200">
                     <Shield className="h-2.5 w-2.5" /> Verified on Monad
                   </span>
                 )}
-                {CONTRACT_DEPLOYED && !chainLoading && !onChainRegistered && (
+                {isOwnProfile && CONTRACT_DEPLOYED && !chainLoading && !onChainRegistered && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground border">
                     <AlertCircle className="h-2.5 w-2.5" /> Chain unverified
                   </span>
@@ -387,6 +411,17 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
               <Share2 className="h-4 w-4" />
               Share Profile
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <a href={`https://x.com/intent/tweet?url=${encodeURIComponent(new URL(`${BASE}${canonicalPath}`, window.location.origin).href)}`}
+                target="_blank" rel="noopener noreferrer">Share on X</a>
+            </Button>
+            {profile.activeSubscriberCount !== undefined && <p className="text-sm text-muted-foreground">
+              {profile.activeSubscriberCount} active {profile.activeSubscriberCount === 1 ? "subscriber" : "subscribers"}
+            </p>}
+            {profile.subscriptionDescription && <div className="max-w-lg text-sm">
+              <p className="font-semibold">What subscribers get</p>
+              <p className="mt-1 whitespace-pre-wrap break-words">{profile.subscriptionDescription}</p>
+            </div>}
 
             {!isOwnProfile && (
               <div className="flex flex-col items-center gap-2">
@@ -402,6 +437,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                     </span>
                   ) : (
                   <Button
+                     ref={subscribeButton}
                     onClick={() => void handleSubscribe()}
                      disabled={!hasValidSubPrice || paidSubscriptionsBlocked || isSubPending || subState === "done"}
                     aria-describedby={paidSubscriptionsBlocked ? "sub-payments-note" : undefined}
@@ -418,15 +454,15 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                     {subLabel()}
                   </Button>
                   )}
-                  <Button
+                  {currentUser && <Button
                     variant="outline"
                     className="gap-2"
                     onClick={() => currentUser ? navigate(`/messages?userId=${userId}`) : promptLogin()}
                   >
                     <MessageCircle className="h-4 w-4" />
                     Message
-                  </Button>
-                  <Button
+                  </Button>}
+                  {currentUser && <Button
                     variant="outline"
                     className={`gap-2 ${isBlocked ? "border-destructive/50 text-destructive hover:bg-destructive/10" : "text-muted-foreground"}`}
                     onClick={() => void toggleBlock()}
@@ -440,13 +476,8 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                       <ShieldX className="h-4 w-4" />
                     )}
                     {isBlocked ? "Unblock" : "Block"}
-                  </Button>
+                  </Button>}
                 </div>
-                 {isSubscribedOnChain && (
-                  <p className="text-xs text-green-600 flex items-center gap-1">
-                     <Link2 className="h-3 w-3" /> Registry reports an active onchain subscription (site access requires a verified receipt)
-                  </p>
-                )}
                 {paidSubscriptionsBlocked && (
                   <p id="sub-payments-note" className="text-xs text-muted-foreground max-w-xs">
                      Payments are paused. No MON will be charged until the contract and treasury checks pass.
@@ -480,7 +511,11 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setAnalyticsOpen(!analyticsOpen)}
+                  onClick={() => {
+                    const opening = !analyticsOpen;
+                    setAnalyticsOpen(opening);
+                    if (opening) trackProductEvent("feature_engaged", { feature_name: "creator_analytics" });
+                  }}
                   className="gap-2"
                 >
                   <BarChart2 className="h-4 w-4" />
@@ -502,7 +537,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
           <p className="text-foreground/90 max-w-2xl mb-4">{profile.bio ?? "No bio provided."}</p>
 
           <div className="flex flex-wrap gap-y-2 gap-x-5 text-sm text-muted-foreground">
-            <a
+            {profile.walletAddress && <a
               href={`https://monvision.io/address/${profile.walletAddress}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -512,7 +547,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                 {profile.walletAddress.slice(0, 6)}…{profile.walletAddress.slice(-4)}
               </span>
               <ExternalLink className="h-3 w-3" />
-            </a>
+            </a>}
             <div className="flex items-center gap-1.5">
               <Calendar className="h-4 w-4" />
               Joined {format(new Date(profile.createdAt), "MMMM yyyy")}
@@ -546,7 +581,7 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
             <p className="text-2xl font-bold">{profile.totalLikes}</p>
           </CardContent>
         </Card>
-        <Card className={onChainStreakFromChain !== null ? "border-violet-200 bg-violet-50/30" : ""}>
+        {isOwnProfile && <Card className={onChainStreakFromChain !== null ? "border-violet-200 bg-violet-50/30" : ""}>
           <CardContent className="p-4 text-center">
             <p className="text-sm font-medium text-muted-foreground mb-1 flex items-center justify-center gap-1">
               <Flame className="h-4 w-4 text-orange-500" /> Streak
@@ -559,21 +594,40 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
               <p className="text-[10px] text-violet-600 font-semibold mt-0.5">onchain</p>
             )}
           </CardContent>
-        </Card>
-        <Card className={onChainPointsFromChain !== null ? "border-violet-200 bg-violet-50/30" : ""}>
+        </Card>}
+        {isOwnProfile && <Card className={`col-span-2 md:col-span-1 ${contractPointsAvailable ? "border-violet-200 bg-violet-50/30" : ""}`}>
           <CardContent className="p-4 text-center">
             <p className="text-sm font-medium text-muted-foreground mb-1 flex items-center justify-center gap-1">
-              <Trophy className="h-4 w-4 text-yellow-500" /> Points
-              {onChainPointsFromChain !== null && <Link2 className="h-3 w-3 text-violet-500" />}
+              <Trophy className="h-4 w-4 text-yellow-500" /> Points balance
             </p>
-            <p className="text-2xl font-bold">
-              {onChainPointsFromChain !== null ? onChainPointsFromChain : profile.streakPoints}
-            </p>
-            {onChainPointsFromChain !== null && (
-              <p className="text-[10px] text-violet-600 font-semibold mt-0.5">onchain</p>
-            )}
+            <div className="mt-2 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">App points</span>
+                <span className="font-semibold tabular-nums">{Number(profile.streakPoints ?? 0).toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 text-muted-foreground">
+                  <Link2 className="h-3 w-3 text-violet-500" /> Contract points
+                </span>
+                <span className="font-semibold tabular-nums">
+                  {onChainPointsFromChain === null
+                    ? chainLoading ? "Loading…" : "Unavailable"
+                    : onChainPointsFromChain.toLocaleString()}
+                </span>
+              </div>
+              {onChainPointsFromChain !== null && !onChainRegistered && (
+                <p className="text-[10px] text-muted-foreground">Wallet is not registered on the contract.</p>
+              )}
+              {chainError && <p className="text-[10px] text-destructive">Contract points could not be verified.</p>}
+              <div className="flex items-center justify-between gap-2 border-t pt-1.5 font-bold">
+                <span>Combined total</span>
+                <span className="tabular-nums">
+                  {combinedPoints === null ? chainLoading ? "Loading…" : "Unavailable" : combinedPoints.toLocaleString()}
+                </span>
+              </div>
+            </div>
           </CardContent>
-        </Card>
+        </Card>}
       </div>
 
       {/* Creator Analytics Panel */}
@@ -896,6 +950,12 @@ export default function Profile({ promptLogin }: { promptLogin: () => void }) {
                 maxLength={280}
               />
               <p className="text-xs text-muted-foreground text-right">{editBio.length}/280</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-subscription-description">What subscribers get (public)</Label>
+              <Textarea id="edit-subscription-description" maxLength={500} value={editSubscriptionDescription}
+                onChange={event => setEditSubscriptionDescription(event.target.value)} />
+              <p className="text-xs text-muted-foreground">Describe what a 30-day subscription includes. Don’t include private content or links.</p>
             </div>
 
             {editError && (

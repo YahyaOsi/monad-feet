@@ -10,12 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/hooks/use-toast";
+import { TeamBoostBadge } from "@/components/TeamBoostBadge";
+import { useTeamBoost } from "@/hooks/useTeamBoost";
 
 function useCountdown(target?: string) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const end = target ? new Date(target).getTime() : NaN;
-  if (!Number.isFinite(end)) return { label: "--:--:--", ms: NaN };
+  if (!Number.isFinite(end)) return { label: "Unavailable", ms: NaN };
   const ms = Math.max(0, end - now);
   const s = Math.floor(ms / 1000);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -25,6 +27,7 @@ function useCountdown(target?: string) {
 /** One rotating task per UTC day. The server verifies progress and pays the bonus once. */
 export function DailyBonus() {
   const { user } = useUser();
+  const teamBoost = useTeamBoost();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const queryKey = [...getGetDailyBonusQueryKey(), user?.id ?? "signed-out"];
@@ -32,8 +35,9 @@ export function DailyBonus() {
     query: { queryKey, enabled: !!user?.id, refetchOnWindowFocus: true, refetchInterval: 30_000 },
   });
   const claim = useClaimDailyBonus();
-  const d = bonus.data;
+  const d = bonus.data as (typeof bonus.data & { basePoints?: number; bonusPoints?: number; teamBoosted?: boolean }) | undefined;
   const countdown = useCountdown(d?.nextResetAt);
+  const showTeamBoost = Boolean(teamBoost && (d?.teamBoosted ?? true));
 
   const resetFired = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -74,9 +78,12 @@ export function DailyBonus() {
             <CardTitle className="flex items-center gap-2"><Gift className="h-5 w-5 text-primary" /> Daily bonus</CardTitle>
             <CardDescription>A new task every UTC day. Finish it, then claim your points.</CardDescription>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 font-mono text-[11px] text-muted-foreground" data-testid="text-bonus-reset">
-            <Clock className="h-3 w-3" /> {countdown.label}
-          </span>
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            {showTeamBoost && <TeamBoostBadge testId="badge-team-boost-daily-bonus" />}
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 font-mono text-[11px] text-muted-foreground" data-testid="text-bonus-reset">
+              <Clock className="h-3 w-3" /> {countdown.label}
+            </span>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="relative space-y-4">
@@ -93,6 +100,11 @@ export function DailyBonus() {
               <p className="text-lg font-semibold leading-snug" data-testid="text-bonus-task">{d.task.title}</p>
               <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-bold text-primary" data-testid="text-bonus-points">+{d.task.points}</span>
             </div>
+            {showTeamBoost && typeof d.basePoints === "number" && typeof d.bonusPoints === "number" && d.bonusPoints > 0 && (
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-200" data-testid="text-bonus-breakdown">
+                Normal reward: {d.basePoints} pts · Team bonus (+{teamBoost?.accountWideBonusPercent ?? 150}%): +{d.bonusPoints} pts · Total: {d.task.points} pts
+              </p>
+            )}
             <div>
               <div className="h-2.5 overflow-hidden rounded-full bg-muted">
                 <div className={`h-full rounded-full transition-transform duration-700 origin-left ${d.claimed ? "bg-green-500" : "bg-primary"}`} style={{ width: "100%", transform: `scaleX(${pct / 100})` }} />

@@ -1,8 +1,10 @@
 import { useState, useRef } from "react";
 import { Link } from "wouter";
 import { useUser } from "@/context/UserContext";
-import { usePostPublication } from "@/hooks/usePostPublication";
+import { publicationStageLabel, usePostPublication } from "@/hooks/usePostPublication";
+import { uploadPostImage } from "@/lib/postImageUpload";
 import { PublicationRecovery } from "@/components/post/PublicationRecovery";
+import { SavedPublications } from "@/components/post/SavedPublications";
 import { useListSubscriptions, useListPrivatePosts } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -20,7 +22,6 @@ import { CONTRACT_DEPLOYED } from "@/lib/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListPrivatePostsQueryKey } from "@workspace/api-client-react";
 
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 function SubscriptionExpiry({
   subscriber,
@@ -128,29 +129,10 @@ function CreatePrivatePostDialog({ creatorId, onCreated }: { creatorId: number; 
         setStep("saving");
         await publication.publish(undefined, recoveryHash);
       } else {
-      setStep("uploading");
-      const wallet = localStorage.getItem("mf_wallet_address") ?? "";
-      const urlRes = await fetch(`${BASE}/api/storage/uploads/request-url`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-wallet-address": wallet },
-        body: JSON.stringify({ name: imageFile!.name, size: imageFile!.size, contentType: imageFile!.type }),
-      });
-       if (!urlRes.ok) {
-         const body = await urlRes.json().catch(() => null);
-         throw new Error(body?.error ?? "Failed to get upload URL");
-       }
-      const { uploadURL, objectPath } = await urlRes.json() as { uploadURL: string; objectPath: string };
-
-       const uploadRes = await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": imageFile!.type },
-        body: imageFile,
-      });
-       if (!uploadRes.ok) throw new Error("Image upload failed. Please try again.");
-      const imageUrl = `${BASE}/api/storage${objectPath}`;
-
-      setStep("saving");
-      await publication.publish({ content: content.trim(), imageUrl, isPaid: true });
+        setStep("uploading");
+        const imageUrl = await uploadPostImage(imageFile!, user.walletAddress);
+        setStep("saving");
+        await publication.publish({ content: content.trim(), imageUrl, isPaid: true });
       }
 
       queryClient.invalidateQueries({ queryKey: getListPrivatePostsQueryKey({ creatorId }) });
@@ -181,7 +163,9 @@ function CreatePrivatePostDialog({ creatorId, onCreated }: { creatorId: number; 
           </DialogTitle>
         </DialogHeader>
         <div className="min-w-0 space-y-4 pt-2">
-          <PublicationRecovery draft={publication.draft} busy={isPosting} onDiscard={publication.discard}
+          <PublicationRecovery draft={publication.draft} busy={isPosting}
+            onDelete={async () => { await publication.deleteDraft(); setError(null); setRecoveryHash(""); setStep("idle"); }}
+            onStartNew={async () => { await publication.startNewPost(); setError(null); setRecoveryHash(""); setStep("idle"); }}
             onError={setError} transactionHash={recoveryHash} onTransactionHashChange={setRecoveryHash} />
           {(publication.draft?.imageUrl || imagePreview) ? (
             <div className="relative rounded-xl overflow-hidden bg-muted aspect-video">
@@ -226,7 +210,9 @@ function CreatePrivatePostDialog({ creatorId, onCreated }: { creatorId: number; 
             <Button variant="outline" onClick={() => setOpen(false)}>{isPosting ? "Close" : "Cancel"}</Button>
             <Button onClick={handleCreate} disabled={(!imageFile && !publication.draft) || isPosting} className="gap-2">
               {isPosting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {step === "uploading" ? "Uploading…" : step === "saving" ? "Confirming on Monad…" : publication.draft ? "Resume publication" : "Publish exclusively on Monad"}
+              {step === "uploading" ? "Uploading…" : step === "saving" ? publicationStageLabel[publication.stage]
+                : publication.draft && (publication.draft.hash || !["prepared", "reverted"].includes(publication.draft.submissionState ?? ""))
+                  ? "Check transaction" : "Publish exclusively on Monad"}
             </Button>
           </div>
         </div>
@@ -362,6 +348,7 @@ export default function PrivateFeed() {
         </div>
       </div>
 
+      <SavedPublications />
       {activeSubs.length === 0 && !isCreatorSelf ? (
         <Card className="border-dashed bg-muted/30">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">

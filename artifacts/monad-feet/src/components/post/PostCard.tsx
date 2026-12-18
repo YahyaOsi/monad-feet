@@ -10,7 +10,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Heart, ExternalLink, Loader2, Link2, Shield, MessageSquare,
-  Share2, Check, Lock, Crown
+  Share2, Check, Crown
 } from "lucide-react";
 import { useContractActions } from "@/lib/useContractActions";
 import { useOnChainPostLikeCount, useIsPostLikedOnChain } from "@/lib/useOnChain";
@@ -20,6 +20,10 @@ import { useShareLoginPrompt } from "@/hooks/useShareLoginPrompt";
 import { usePostLike } from "@/hooks/usePostLike";
 import { usePostPublication } from "@/hooks/usePostPublication";
 import { PublicationRecovery } from "@/components/post/PublicationRecovery";
+import { ExclusiveTeaser } from "@/components/post/ExclusiveTeaser";
+import { appLoginPath } from "@/lib/shareNavigation";
+import { usePostLocked } from "@/hooks/usePostAccess";
+import { trackProductEvent } from "@/lib/analytics";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -37,9 +41,12 @@ export function PostCard({ post, onRequireLogin }: { post: Post; onRequireLogin?
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   // A locked shell must never load the original private image, even blurred.
-  const isBlurred = (post as Post & { isPaid?: boolean; isSubscribedToAuthor?: boolean }).isPaid
-    && !(post as Post & { isPaid?: boolean; isSubscribedToAuthor?: boolean }).isSubscribedToAuthor;
+  const isBlurred = usePostLocked(post, user?.id);
   const { isLiked, likeCount, usingChainCount, liking, handleLikeToggle } = usePostLike(post, promptLogin, !!isBlurred);
+  const subscribe = () => {
+    if (user) navigate(`/profile/${post.authorId}?intent=subscribe`);
+    else window.location.assign(`${BASE}${appLoginPath(`/post/${post.id}?intent=subscribe`)}`);
+  };
 
   const handleShare = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -47,17 +54,19 @@ export function PostCard({ post, onRequireLogin }: { post: Post; onRequireLogin?
     try {
       if (navigator.share) {
         await navigator.share({ title: `Post by @${post.authorUsername}`, url });
+        trackProductEvent("feature_engaged", { feature_name: "share_post" });
       } else {
         await navigator.clipboard.writeText(url);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
+        trackProductEvent("feature_engaged", { feature_name: "share_post" });
       }
     } catch { /* dismissed */ }
   };
 
   const initials = post.authorName ? post.authorName.slice(0, 2).toUpperCase() : "??";
   const explorerTxUrl = post.onChainTxHash ? `https://monvision.io/tx/${post.onChainTxHash}` : null;
-  const isChainVerified = !!post.onChainTxHash;
+  const isChainVerified = !isBlurred && !!post.onChainTxHash;
 
   return (
     <Card className="overflow-hidden transition-all duration-200 group hover:shadow-md">
@@ -73,31 +82,25 @@ export function PostCard({ post, onRequireLogin }: { post: Post; onRequireLogin?
             } catch (error) { setPublicationError(error instanceof Error ? error.message : "Publication failed."); }
           }}>{publication.busy ? "Checking Monad…" : "Finish publishing"}</Button>
           {publicationError && publication.draft?.postId === post.id && <PublicationRecovery
-            draft={publication.draft} busy={publication.busy} onDiscard={publication.discard}
+            draft={publication.draft} busy={publication.busy}
             onError={setPublicationError} transactionHash={recoveryHash} onTransactionHashChange={setRecoveryHash} />}
           {publicationError && <p className="text-xs text-destructive" role="alert">{publicationError}</p>}
         </div>
       )}
       {/* Post image */}
       {isBlurred ? (
-          <div className="relative w-full overflow-hidden bg-muted aspect-video select-none">
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-primary/20 to-background">
-              <div className="p-3 bg-background/90 backdrop-blur-sm rounded-full shadow-lg">
-                <Lock className="h-7 w-7 text-primary" />
-              </div>
-              <p className="font-bold text-base">Exclusive content</p>
-              <p className="text-muted-foreground text-xs">Subscribe to unlock this post</p>
+          <ExclusiveTeaser post={post}>
               <Button
                 size="sm"
                 className="gap-1.5 mt-1 bg-primary hover:bg-primary/90 shadow-lg"
-                onClick={() => user ? navigate(`/profile/${post.authorId}`) : promptLogin()}
+                onClick={subscribe}
                 data-testid={`button-subscribe-post-${post.id}`}
               >
                 <Crown className="h-3.5 w-3.5" />
                 Subscribe to @{post.authorUsername}
               </Button>
-            </div>
-          </div>
+              <Link href={`/post/${post.id}`} className="text-xs underline">View drop</Link>
+          </ExclusiveTeaser>
       ) : post.imageUrl ? (
           <Link href={`/post/${post.id}`}>
             <div className="w-full overflow-hidden bg-muted cursor-pointer">
@@ -216,7 +219,7 @@ export function PostCard({ post, onRequireLogin }: { post: Post; onRequireLogin?
               size="sm"
               variant="outline"
               className="gap-1.5 text-xs h-7 px-2.5 border-primary/30 text-primary hover:bg-primary/5"
-              onClick={() => user ? navigate(`/profile/${post.authorId}`) : promptLogin()}
+              onClick={subscribe}
             >
               <Crown className="h-3 w-3" />
               Subscribe to unlock

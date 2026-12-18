@@ -1,8 +1,9 @@
-import { pgTable, text, serial, timestamp, numeric, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, numeric, integer, boolean, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const usersTable = pgTable("users", {
+  subscriptionDescription: text("subscription_description"),
   admissionMethod: text("admission_method").notNull().default("invite"),
   id: serial("id").primaryKey(),
   walletAddress: text("wallet_address").notNull().unique(),
@@ -17,7 +18,7 @@ export const usersTable = pgTable("users", {
   nftHolder: boolean("nft_holder").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+}, (table) => [index("users_avatar_url_lookup_idx").on(table.avatarUrl)]);
 
 export const insertUserSchema = createInsertSchema(usersTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertUser = z.infer<typeof insertUserSchema>;

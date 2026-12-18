@@ -28,7 +28,7 @@ Restart the web workflow for the preview to pick up the values. Rebuild/republis
 
 ## 3. Check real events
 
-1. Visit https://monadfeet.social/ after publishing the configured version.
+1. Visit https://mofeet.app/ after publishing the configured version. The former `monadfeet.social` address redirects to this canonical domain.
 2. Choose **Accept analytics** in the optional analytics notice.
 3. Navigate normally. A page view is enough to confirm delivery; no payment or new account is needed.
 4. Open PostHog's live events/activity view. Look for `$pageview`.
